@@ -24,7 +24,7 @@ var bones_check := CheckBox.new()
 var status_label := Label.new()
 var file_label := Label.new()
 
-var _axis_sliders: Array[HSlider] = []
+var axis_sliders: Array[HSlider] = []
 var _axis_spins: Array[SpinBox] = []
 
 
@@ -81,7 +81,7 @@ func set_file_name(text: String) -> void:
 ## Update rotation widgets without emitting signals.
 func show_rotation(degrees: Vector3) -> void:
 	for i in 3:
-		_axis_sliders[i].set_value_no_signal(degrees[i])
+		axis_sliders[i].set_value_no_signal(degrees[i])
 		_axis_spins[i].set_value_no_signal(degrees[i])
 
 
@@ -139,7 +139,7 @@ func _build_rotation(box: VBoxContainer) -> void:
 		row.add_child(spin)
 		slider.value_changed.connect(func(v: float): _on_axis_changed(i, v))
 		spin.value_changed.connect(func(v: float): _on_axis_changed(i, v))
-		_axis_sliders.append(slider)
+		axis_sliders.append(slider)
 		_axis_spins.append(spin)
 		box.add_child(row)
 	var reset := Button.new()
@@ -183,9 +183,9 @@ func _build_skeleton(box: VBoxContainer) -> void:
 
 ## Emit rotation_changed with the current slider values after one axis changed.
 func _on_axis_changed(axis: int, value: float) -> void:
-	_axis_sliders[axis].set_value_no_signal(value)
+	axis_sliders[axis].set_value_no_signal(value)
 	_axis_spins[axis].set_value_no_signal(value)
-	rotation_changed.emit(Vector3(_axis_sliders[0].value, _axis_sliders[1].value, _axis_sliders[2].value))
+	rotation_changed.emit(Vector3(axis_sliders[0].value, axis_sliders[1].value, axis_sliders[2].value))
 
 
 ## Section title label.

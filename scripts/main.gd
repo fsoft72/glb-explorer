@@ -29,6 +29,14 @@ func _ready() -> void:
 	get_window().files_dropped.connect(_on_files_dropped)
 
 
+## Home resets the camera even when a panel widget (slider) has keyboard focus.
+func _input(event: InputEvent) -> void:
+	if not (event is InputEventKey and event.pressed and event.keycode == KEY_HOME): return
+	if get_viewport().gui_get_focus_owner() is LineEdit: return
+	viewer.camera.reset()
+	get_viewport().set_input_as_handled()
+
+
 ## Load a GLB file into the viewer. Errors are shown in the status label and
 ## the previously loaded model is kept.
 func open_file(path: String) -> void:

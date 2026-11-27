@@ -38,6 +38,16 @@ func _run() -> String:
 	main.open_file("res://does_not_exist.glb")
 	if panel.status_label.text == "": return "invalid file should show an error in the status label"
 	if viewer.pivot.get_child_count() != 1 or viewer.pivot.get_child(0) != kept: return "failed load should keep the previous model"
+	# Home must reset the camera even when a rotation slider has keyboard focus.
+	var slider: HSlider = panel.axis_sliders[0]
+	viewer.camera.orbit(Vector2(200, 50))
+	slider.grab_focus()
+	var home := InputEventKey.new()
+	home.keycode = KEY_HOME
+	home.pressed = true
+	root.push_input(home)
+	if not is_equal_approx(viewer.camera.yaw, OrbitCamera.DEFAULT_YAW): return "Home should reset the camera while a slider has focus"
+	if slider.value < -179.0: return "Home must not move the focused slider"
 	return ""
 
 

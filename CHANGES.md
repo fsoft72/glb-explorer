@@ -21,3 +21,7 @@
 - `scripts/ui_panel.gd`, `scripts/viewer.gd`, `scripts/main.gd`, `main.tscn`: open dialog + drag and drop, view modes, rotation widgets (and Alt+LMB), animation controls, bones toggle.
 - `tools/screenshot.gd`: renders the app to PNG for visual checks.
 - Wire-only mode draws light lines.
+
+## Review fixes
+- Home key resets camera even when a slider has focus (`main.gd` `_input`).
+- Wire and Points meshes keep blend shapes and 8-bone-weight skinning (manual de-index path in `view_modes.gd`).

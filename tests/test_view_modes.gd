@@ -61,7 +61,55 @@ func _run() -> String:
 	for mode in VIEW_MODES.Mode.values():
 		vm.apply(bare_root, mode)
 		if bare.mesh == null or bare.mesh.get_surface_count() != 1: return "bare mesh broke in mode %d" % mode
+	# Blend shapes must survive in derived meshes.
+	var morph_root := Node3D.new()
+	var morph := MeshInstance3D.new()
+	morph.mesh = _make_indexed_mesh(false, true)
+	morph_root.add_child(morph)
+	vm.apply(morph_root, VIEW_MODES.Mode.SOLID)
+	if morph.mesh.get_blend_shape_count() != 1: return "wire mesh should keep blend shapes"
+	vm.apply(morph_root, VIEW_MODES.Mode.POINTS)
+	if morph.mesh.get_blend_shape_count() != 1: return "points mesh should keep blend shapes"
+	# 8 bone weights per vertex must survive in derived meshes.
+	var skin8_root := Node3D.new()
+	var skin8 := MeshInstance3D.new()
+	skin8.mesh = _make_indexed_mesh(true, false)
+	skin8_root.add_child(skin8)
+	for mode in [VIEW_MODES.Mode.SOLID, VIEW_MODES.Mode.POINTS]:
+		vm.apply(skin8_root, mode)
+		if not (skin8.mesh.surface_get_format(0) & Mesh.ARRAY_FLAG_USE_8_BONE_WEIGHTS): return "8-weight flag lost in mode %d" % mode
+		var a := skin8.mesh.surface_get_arrays(0)
+		if (a[Mesh.ARRAY_BONES] as PackedInt32Array).size() != 8 * (a[Mesh.ARRAY_VERTEX] as PackedVector3Array).size(): return "8 bone weights per vertex expected in mode %d" % mode
 	return ""
+
+
+## Indexed quad (4 vertices, 2 triangles), optionally with 8 bone weights and/or one blend shape.
+func _make_indexed_mesh(eight_weights: bool, with_blend: bool) -> ArrayMesh:
+	var verts := PackedVector3Array([Vector3(0, 0, 0), Vector3(1, 0, 0), Vector3(1, 1, 0), Vector3(0, 1, 0)])
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_INDEX] = PackedInt32Array([0, 1, 2, 0, 2, 3])
+	var flags := 0
+	if eight_weights:
+		var bones := PackedInt32Array()
+		var weights := PackedFloat32Array()
+		for i in 4:
+			bones.append_array([0, 0, 0, 0, 0, 0, 0, 0])
+			weights.append_array([1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0])
+		arrays[Mesh.ARRAY_BONES] = bones
+		arrays[Mesh.ARRAY_WEIGHTS] = weights
+		flags = Mesh.ARRAY_FLAG_USE_8_BONE_WEIGHTS
+	var mesh := ArrayMesh.new()
+	var shapes := []
+	if with_blend:
+		mesh.add_blend_shape("morph")
+		var shape := []
+		shape.resize(Mesh.ARRAY_MAX)
+		shape[Mesh.ARRAY_VERTEX] = PackedVector3Array([Vector3(0, 0, 1), Vector3(1, 0, 1), Vector3(1, 1, 1), Vector3(0, 1, 1)])
+		shapes.append(shape)
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, shapes, {}, flags)
+	return mesh
 
 
 func _init() -> void:
