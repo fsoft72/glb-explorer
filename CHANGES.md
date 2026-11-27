@@ -111,3 +111,6 @@
 
 ## Palette review fixes
 - Outline ring follows the hard-alpha mask (no detached ring or specks); palette work is chunked by pixel count; changing the color count reuses the histogram.
+
+## Palette algorithm change
+- Replaced the frequency-driven median cut with a diverse selection (farthest point with damped weights, chroma x3 in Oklab): skin, backpack and shirt now get their own colors instead of shades of the jacket gradient. New test with a big gradient plus 1% patches. `tools/palette_compare.gd` shows the result on a raw sheet.

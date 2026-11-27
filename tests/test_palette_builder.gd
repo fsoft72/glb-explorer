@@ -94,6 +94,27 @@ func _run() -> String:
 	if not pb7.build(8).is_empty(): return "fully transparent frames give an empty palette"
 	var empty_out := pb7.apply(_img(4, red))
 	if not _colors(empty_out).is_empty(): return "apply with an empty palette should return a transparent image"
+	# Diversity: a huge gradient (like a jacket) must not eat all slots; small distinct patches
+	# (skin, backpack) need their own palette colors.
+	var jacket := Image.create(100, 100, false, Image.FORMAT_RGBA8)
+	for y in 100:
+		for x in 100:
+			var t := float(x) / 99.0
+			jacket.set_pixel(x, y, Color8(roundi(90 + 60 * t), roundi(95 + 60 * t), roundi(55 + 40 * t)))
+	var skin := Color8(230, 170, 140)
+	var pack := Color8(120, 60, 40)
+	jacket.fill_rect(Rect2i(0, 0, 10, 10), skin) # 1 percent
+	jacket.fill_rect(Rect2i(90, 90, 10, 10), pack) # 1 percent
+	var pb_div := PaletteBuilder.new()
+	pb_div.add_frame(jacket)
+	var pal_div := pb_div.build(4)
+	var near_skin := 999.0
+	var near_pack := 999.0
+	for c in pal_div:
+		near_skin = minf(near_skin, Vector3(c.r8, c.g8, c.b8).distance_to(Vector3(skin.r8, skin.g8, skin.b8)))
+		near_pack = minf(near_pack, Vector3(c.r8, c.g8, c.b8).distance_to(Vector3(pack.r8, pack.g8, pack.b8)))
+	if near_skin > 40.0: return "a small skin patch needs its own palette color (nearest is %.0f away): %s" % [near_skin, pal_div]
+	if near_pack > 40.0: return "a small backpack patch needs its own palette color (nearest is %.0f away): %s" % [near_pack, pal_div]
 	# (h) clamping.
 	var rainbow := Image.create(32, 32, false, Image.FORMAT_RGBA8)
 	for y in 32:

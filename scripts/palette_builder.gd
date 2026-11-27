@@ -2,7 +2,8 @@ class_name PaletteBuilder
 extends RefCounted
 ## One shared palette for many frames. Usage: add_frame() for every frame, build(count),
 ## then apply() to every frame. Alpha becomes hard (opaque or fully transparent).
-## Colors are bucketed to 5 bits per channel; every frame weighs the same.
+## Colors are bucketed to 5 bits per channel; every frame weighs the same. The palette favors
+## DIFFERENT colors over frequent ones (a big gradient must not take all the slots).
 
 const BUCKET_BITS := 5
 const BUCKET_SHIFT := 8 - BUCKET_BITS
@@ -10,6 +11,8 @@ const BUCKET_COUNT := 1 << (BUCKET_BITS * 3)
 const MIN_COLORS := 1
 const MAX_COLORS := 256
 const ALPHA_THRESHOLD := 128 ## Alpha byte at or above this counts as opaque.
+const SEED_WEIGHT_EXPONENT := 0.25 ## Seeding score = distance^2 * weight^this: 0 = pure farthest point, 1 = pure frequency.
+const CHROMA_BOOST := 3.0 ## Scale of the Oklab a/b axes in distances: hue and saturation differences count more than lightness steps.
 
 var _weight := PackedFloat64Array()
 var _sum_r := PackedFloat64Array()
@@ -62,7 +65,7 @@ func add_frame(frame: Image) -> void:
 	_lut.fill(-1)
 
 
-## Build the palette (median cut in Oklab). At most `count` colors, clamped to 1..256, fewer when
+## Build the palette (diverse selection in Oklab, see _diverse_boxes). At most `count` colors, clamped to 1..256, fewer when
 ## the frames hold fewer distinct color buckets; empty when nothing was added. Sorted by lightness.
 func build(count: int) -> PackedColorArray:
 	var wanted := clampi(count, MIN_COLORS, MAX_COLORS)
@@ -75,35 +78,14 @@ func build(count: int) -> PackedColorArray:
 	_lut.fill(-1)
 	if buckets.is_empty(): return _palette
 	var lab := PackedVector3Array()
-	for key in buckets: lab.append(_to_oklab(_bucket_color(key)))
-	var boxes: Array[PackedInt32Array] = [_range_array(buckets.size())]
-	var scores := PackedFloat64Array([_split_score(boxes[0], buckets, lab)[0]])
-	var axes := PackedInt32Array([_split_score(boxes[0], buckets, lab)[1]])
-	while boxes.size() < wanted:
-		var best := -1
-		var best_score := 0.0
-		for i in boxes.size():
-			if scores[i] > best_score:
-				best_score = scores[i]
-				best = i
-		if best < 0: break
-		var halves := _split_box(boxes[best], axes[best], buckets, lab)
-		boxes[best] = halves[0]
-		boxes.append(halves[1])
-		for index in [best, boxes.size() - 1]:
-			var stats := _split_score(boxes[index], buckets, lab)
-			if index == best:
-				scores[index] = stats[0]
-				axes[index] = stats[1]
-			else:
-				scores.append(stats[0])
-				axes.append(stats[1])
+	for key in buckets: lab.append(_scaled_lab(_bucket_color(key)))
+	var boxes := _diverse_boxes(buckets, lab, wanted)
 	var colors: Array[Color] = []
 	for box in boxes: colors.append(_box_color(box, buckets))
 	colors.sort_custom(func(a: Color, b: Color): return _to_oklab(a).x < _to_oklab(b).x)
 	for color in colors:
 		_palette.append(color)
-		_palette_lab.append(_to_oklab(color))
+		_palette_lab.append(_scaled_lab(color))
 		_palette_bytes.append_array(PackedByteArray([color.r8, color.g8, color.b8, 255]))
 	return _palette
 
@@ -154,7 +136,7 @@ func _bucket_color(key: int) -> Vector3:
 
 ## Nearest palette index (Oklab distance) for a bucket, cached.
 func _nearest(key: int) -> int:
-	var target := _to_oklab(_bucket_color(key))
+	var target := _scaled_lab(_bucket_color(key))
 	var best := 0
 	var best_distance := INF
 	for i in _palette_lab.size():
@@ -166,44 +148,48 @@ func _nearest(key: int) -> int:
 	return best
 
 
-## Indices 0..n-1.
-func _range_array(n: int) -> PackedInt32Array:
-	var out := PackedInt32Array()
-	out.resize(n)
-	for i in n: out[i] = i
-	return out
-
-
-## [score, axis] for splitting a box: total weight times its largest Oklab range (0 when it has one point).
-func _split_score(box: PackedInt32Array, buckets: PackedInt32Array, lab: PackedVector3Array) -> Array:
-	if box.size() < 2: return [0.0, 0]
-	var low := lab[box[0]]
-	var high := low
-	var total := 0.0
-	for i in box:
-		low = low.min(lab[i])
-		high = high.max(lab[i])
-		total += _weight[buckets[i]]
-	var range_v := high - low
-	var axis := 0
-	if range_v.y > range_v[axis]: axis = 1
-	if range_v.z > range_v[axis]: axis = 2
-	return [total * range_v[axis], axis]
-
-
-## Split a box at the weighted median along an axis into two non-empty boxes.
-func _split_box(box: PackedInt32Array, axis: int, buckets: PackedInt32Array, lab: PackedVector3Array) -> Array:
-	var sorted := Array(box)
-	sorted.sort_custom(func(a: int, b: int): return lab[a][axis] < lab[b][axis])
-	var total := 0.0
-	for i in sorted: total += _weight[buckets[i]]
-	var running := 0.0
-	var cut := 1
-	for n in range(sorted.size() - 1):
-		running += _weight[buckets[sorted[n]]]
-		cut = n + 1
-		if running >= total * 0.5: break
-	return [PackedInt32Array(sorted.slice(0, cut)), PackedInt32Array(sorted.slice(cut))]
+## Diverse palette: start from the most frequent color, then repeatedly add the bucket that is far
+## from every chosen color (distance^2 times a damped weight, so tiny noise does not win but a
+## small distinct patch like skin does). Every bucket then joins its nearest chosen color.
+## Returns the buckets of each cluster.
+func _diverse_boxes(buckets: PackedInt32Array, lab: PackedVector3Array, wanted: int) -> Array[PackedInt32Array]:
+	var n := buckets.size()
+	var damped := PackedFloat64Array()
+	damped.resize(n)
+	var first := 0
+	for i in n:
+		damped[i] = pow(_weight[buckets[i]], SEED_WEIGHT_EXPONENT)
+		if _weight[buckets[i]] > _weight[buckets[first]]: first = i
+	var centers := PackedVector3Array([lab[first]])
+	var nearest := PackedFloat64Array()
+	nearest.resize(n)
+	for i in n: nearest[i] = lab[i].distance_squared_to(lab[first])
+	while centers.size() < mini(wanted, n):
+		var best := -1
+		var best_score := 0.0
+		for i in n:
+			var score := nearest[i] * damped[i]
+			if score > best_score:
+				best_score = score
+				best = i
+		if best < 0: break
+		centers.append(lab[best])
+		for i in n: nearest[i] = minf(nearest[i], lab[i].distance_squared_to(lab[best]))
+	var clusters: Array[PackedInt32Array] = []
+	clusters.resize(centers.size())
+	for i in n:
+		var best_center := 0
+		var best_distance := INF
+		for c in centers.size():
+			var distance := lab[i].distance_squared_to(centers[c])
+			if distance < best_distance:
+				best_distance = distance
+				best_center = c
+		clusters[best_center].append(i)
+	var result: Array[PackedInt32Array] = []
+	for cluster in clusters:
+		if not cluster.is_empty(): result.append(cluster)
+	return result
 
 
 ## Weighted mean sRGB color of a box (8-bit exact for single-color boxes).
@@ -215,6 +201,12 @@ func _box_color(box: PackedInt32Array, buckets: PackedInt32Array) -> Color:
 		weight += _weight[key]
 		sum += Vector3(_sum_r[key], _sum_g[key], _sum_b[key])
 	return Color8(roundi(sum.x / weight), roundi(sum.y / weight), roundi(sum.z / weight))
+
+
+## Oklab with the a/b axes scaled by CHROMA_BOOST: the space used for all distances.
+static func _scaled_lab(color: Variant) -> Vector3:
+	var lab := _to_oklab(color)
+	return Vector3(lab.x, lab.y * CHROMA_BOOST, lab.z * CHROMA_BOOST)
 
 
 ## sRGB (0..1 per channel, Vector3 or Color) to Oklab.
