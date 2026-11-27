@@ -2,6 +2,16 @@ extends SceneTree
 ## Tests for the 2D Export tab wiring (rendering itself is checked on a real display).
 
 
+## Number of distinct opaque colors in an image.
+func _distinct_colors(img: Image) -> int:
+	var seen := {}
+	for y in img.get_height():
+		for x in img.get_width():
+			var c := img.get_pixel(x, y)
+			if c.a > 0.0 and not (c.a < 1.0): seen[c.to_rgba32()] = true
+	return seen.size()
+
+
 ## Run all checks; returns an error message, or "" when everything passes.
 func _run() -> String:
 	var main: Control = (load("res://main.tscn") as PackedScene).instantiate()
@@ -142,6 +152,47 @@ func _run() -> String:
 	tiny.fill_rect(Rect2i(59, 59, 10, 10), Color.WHITE)
 	if tab.fit_step([tiny] as Array[Image]): return "a fit that cannot move the camera must stop"
 	if tab._fit_requested: return "a fit that cannot move the camera must clear the request"
+	# Palette: shared N colors for all frames, hard alpha, grid not quantized.
+	tab.outline_check.button_pressed = false
+	tab.grid_check.button_pressed = false
+	var pframes: Array[Image] = []
+	for i in 3:
+		var g := Image.create(8, 8, false, Image.FORMAT_RGBA8)
+		for y in 8:
+			for x in 8: g.set_pixel(x, y, Color8(x * 30 + i * 10, y * 30, 100 + i * 20, 255))
+		pframes.append(g)
+	pframes[0].set_pixel(0, 0, Color8(255, 0, 0, 100))
+	tab.set_frames(pframes)
+	if _distinct_colors(tab.sheet) <= 8: return "test frames should have many colors before the palette"
+	if tab.palette_check.button_pressed or int(tab.palette_spin.value) != 16: return "palette should be off with 16 colors by default"
+	tab.palette_spin.value = 2
+	tab.palette_check.button_pressed = true
+	await tab.wait_palette()
+	if tab.palette.size() == 0 or tab.palette.size() > 2: return "palette of at most 2 colors expected, got %d" % tab.palette.size()
+	if _distinct_colors(tab.sheet) > 2: return "sheet should use at most 2 colors, got %d" % _distinct_colors(tab.sheet)
+	if tab.export_button.disabled: return "Export PNG should be enabled once the palette is applied"
+	if tab.sheet.get_pixel(0, 0).a != 0.0: return "a semi-transparent pixel should become transparent with the palette on"
+	for y in tab.sheet.get_height():
+		for x in tab.sheet.get_width():
+			var a: float = tab.sheet.get_pixel(x, y).a
+			if a != 0.0 and a != 1.0: return "alpha must be 0 or 1 with the palette on"
+	tab.grid_check.button_pressed = true
+	if tab.sheet.get_pixel(7, 0).a <= 0.0: return "grid line expected over the quantized sheet"
+	var interior: Color = tab.sheet.get_pixel(3, 3)
+	var in_palette := false
+	for c in tab.palette: if c.to_rgba32() == interior.to_rgba32(): in_palette = true
+	if not in_palette: return "cell interiors keep palette colors when the grid is on"
+	tab.palette_spin.value = 4
+	await tab.wait_palette()
+	if tab.palette.size() > 4 or tab.palette.size() < 3: return "changing the spin should recompute a 3-4 color palette, got %d" % tab.palette.size()
+	tab.palette_check.button_pressed = false
+	if not tab.palette.is_empty(): return "turning the palette off should clear it"
+	if _distinct_colors(tab.sheet) <= 8: return "turning the palette off should restore the original colors"
+	tab.palette_check.button_pressed = true
+	tab.set_frames(pframes)
+	await tab.wait_palette()
+	if tab.palette.is_empty(): return "new frames with the palette on should recompute it"
+	tab.palette_check.button_pressed = false
 	# Default framing must fit the model inside the exported square even in a narrow pane.
 	if not is_equal_approx(ExportTab.fit_radius(1.5, Vector2(200, 400)), 3.0): return "narrow pane should enlarge the framed radius"
 	if not is_equal_approx(ExportTab.fit_radius(1.5, Vector2(800, 400)), 1.5): return "wide pane should keep the radius"

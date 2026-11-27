@@ -5,6 +5,7 @@ extends HSplitContainer
 
 const STATIC_POSE_LABEL := "(static pose)"
 const DEBOUNCE_SECONDS := 0.35
+const PALETTE_CHUNK := 4 ## Frames processed per process frame while computing the palette.
 const LEFT_MIN_WIDTH := 380.0
 const HINT_NO_MODEL := "Open a GLB in the 3D Viewer tab"
 
@@ -17,6 +18,9 @@ var frames_spin := SpinBox.new()
 var size_spin := SpinBox.new()
 var outline_check := CheckBox.new()
 var grid_check := CheckBox.new()
+var palette_check := CheckBox.new()
+var palette_spin := SpinBox.new()
+var palette := PackedColorArray() ## Current output palette (empty when off or not computed yet).
 var sheet: Image = null
 
 var _viewer: Viewer
@@ -28,6 +32,10 @@ var _debounce := Timer.new()
 var _dialog := FileDialog.new()
 var generation := 0 ## Incremented whenever a render starts or is invalidated.
 var _stale := true
+var _palette_strip := PaletteStrip.new()
+var _palette_frames: Array[Image] = [] ## Outlined frames mapped to the palette (valid while the palette is on).
+var _palette_generation := 0
+var _palette_busy := false
 var _fit_requested := false ## A fit measures the next rendered frames and nudges the camera.
 var _fit_passes := 0
 var _fit_clipped_streak := 0
@@ -63,6 +71,11 @@ func _init() -> void:
 		_renderer.set_outline(on) # the depth lines are part of the render
 		_invalidate())
 	left.add_child(outline_check)
+	_add_option_row(left, "Palette colors", palette_spin, PaletteBuilder.MIN_COLORS + 1, PaletteBuilder.MAX_COLORS, 16)
+	palette_spin.value_changed.connect(func(_v: float): if palette_check.button_pressed: _apply_palette())
+	palette_check.text = "Limit palette (hard alpha)"
+	palette_check.toggled.connect(_on_palette_toggled)
+	left.add_child(palette_check)
 	grid_check.text = "Grid lines"
 	grid_check.toggled.connect(func(_on: bool): _rebuild_sheet())
 	left.add_child(grid_check)
@@ -71,6 +84,7 @@ func _init() -> void:
 	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_preview.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	right.add_child(_preview)
+	right.add_child(_palette_strip)
 	status_label.text = HINT_NO_MODEL
 	right.add_child(status_label)
 	export_button.text = "Export PNG"
@@ -199,15 +213,19 @@ func render_now() -> void:
 func set_frames(frames: Array[Image]) -> void:
 	_frames = frames
 	_stale = false
+	_clear_palette()
 	_rebuild_sheet()
+	if palette_check.button_pressed: _apply_palette()
 
 
 ## Rebuild the sheet from the kept frames (no re-render). Ignored while the preview is stale.
 func _rebuild_sheet() -> void:
 	if _stale or _frames.is_empty(): return
-	sheet = SpritesheetBuilder.compose(_frames, outline_check.button_pressed, grid_check.button_pressed)
+	var use_palette := palette_check.button_pressed and not _palette_frames.is_empty()
+	var source := _palette_frames if use_palette else _frames
+	sheet = SpritesheetBuilder.compose(source, outline_check.button_pressed and not use_palette, grid_check.button_pressed)
 	_preview.set_texture(ImageTexture.create_from_image(sheet))
-	export_button.disabled = false
+	export_button.disabled = _palette_busy
 	status_label.text = "%d frames, sheet %dx%d px" % [_frames.size(), sheet.get_width(), sheet.get_height()]
 
 
@@ -255,8 +273,61 @@ func fit_step(frames: Array[Image]) -> bool:
 	return true
 
 
+## Wait until no palette computation is running.
+func wait_palette() -> void:
+	while _palette_busy: await get_tree().process_frame
+
+
+## Cancel a running palette computation and forget the palette.
+func _clear_palette() -> void:
+	_palette_generation += 1
+	_palette_busy = false
+	_palette_frames = []
+	palette = PackedColorArray()
+	_palette_strip.set_palette(palette)
+
+
+## Palette checkbox: compute the palette, or go back to the full-color sheet.
+func _on_palette_toggled(on: bool) -> void:
+	_clear_palette()
+	if on: _apply_palette()
+	else: _rebuild_sheet()
+
+
+## Build one palette over all frames and map every frame to it, a few frames per process
+## frame so the UI stays responsive. A newer request (or a new render) cancels this one.
+func _apply_palette() -> void:
+	if _frames.is_empty() or _stale: return
+	_palette_generation += 1
+	var gen := _palette_generation
+	_palette_busy = true
+	export_button.disabled = true
+	status_label.text = "Palette: %d colors..." % int(palette_spin.value)
+	var source: Array[Image] = []
+	for frame in _frames: source.append(SpritesheetBuilder.outline(frame) if outline_check.button_pressed else frame)
+	var builder := PaletteBuilder.new()
+	for i in source.size():
+		builder.add_frame(source[i])
+		if i % PALETTE_CHUNK == PALETTE_CHUNK - 1:
+			await get_tree().process_frame
+			if gen != _palette_generation: return
+	var colors := builder.build(int(palette_spin.value))
+	var mapped: Array[Image] = []
+	for i in source.size():
+		mapped.append(builder.apply(source[i]))
+		if i % PALETTE_CHUNK == PALETTE_CHUNK - 1:
+			await get_tree().process_frame
+			if gen != _palette_generation: return
+	_palette_frames = mapped
+	palette = colors
+	_palette_strip.set_palette(colors)
+	_palette_busy = false
+	_rebuild_sheet()
+
+
 ## Cancel any running render, drop the sheet from export and schedule a new render.
 func _invalidate() -> void:
+	_clear_palette()
 	generation += 1
 	_stale = true
 	export_button.disabled = true
