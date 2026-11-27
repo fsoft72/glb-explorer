@@ -8,13 +8,11 @@ func _init() -> void:
 	root.add_child(main)
 	root.size = Vector2i(1280, 800)
 	await process_frame
-	main.open_file("res://samples/rig.glb")
+	main.open_file("res://samples/overlap.glb")
 	main.tabs.current_tab = 1
 	var tab = main.export_tab
-	tab.frames_spin.value = 12
-	tab.size_spin.value = 64
+	tab.size_spin.value = 128
 	tab.outline_check.button_pressed = true
-	tab.grid_check.button_pressed = true
 	await process_frame
 	# Renders are debounced and may be superseded: wait until a sheet exists and the status settled.
 	var waited := 0

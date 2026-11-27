@@ -72,13 +72,21 @@ func _run() -> String:
 	tab.set_frames([f0, f1] as Array[Image])
 	if tab.sheet == null: return "set_frames should build a sheet"
 	var gen_toggle: int = tab.generation
-	var plain_data: PackedByteArray = tab.sheet.get_data()
 	tab.outline_check.button_pressed = true
-	if tab.generation != gen_toggle: return "toggling outline must not re-render"
-	if tab.export_button.disabled: return "Export PNG should stay enabled after toggling outline"
-	if tab.sheet.get_data() == plain_data: return "outline should change the sheet"
-	if tab.sheet.get_pixel(3, 4) != Color.BLACK: return "outline pixel expected below the figure"
+	if tab.generation == gen_toggle: return "toggling outline must re-render (the depth lines are part of the render)"
+	if not tab.export_button.disabled: return "Export PNG should wait for the re-render after toggling outline"
+	if not tab._renderer.is_outline_enabled(): return "checking Outline should enable the outline pass"
+	tab.outline_check.button_pressed = false
+	if tab._renderer.is_outline_enabled(): return "unchecking Outline should disable the outline pass"
+	tab.outline_check.button_pressed = true
+	tab.set_frames([f0, f1] as Array[Image])
+	if tab.sheet.get_pixel(3, 4).a != 0.0: return "the outline comes from the render: no extra CPU ring (it would make the outer line 2 px)"
+	var gen_grid: int = tab.generation
+	var plain_data: PackedByteArray = tab.sheet.get_data()
 	tab.grid_check.button_pressed = true
+	if tab.generation != gen_grid: return "toggling grid must not re-render"
+	if tab.export_button.disabled: return "Export PNG should stay enabled after toggling grid"
+	if tab.sheet.get_data() == plain_data: return "grid should change the sheet"
 	if tab.sheet.get_pixel(7, 0).a <= 0.0: return "grid line expected on the sheet"
 	# Default framing must fit the model inside the exported square even in a narrow pane.
 	if not is_equal_approx(ExportTab.fit_radius(1.5, Vector2(200, 400)), 3.0): return "narrow pane should enlarge the framed radius"

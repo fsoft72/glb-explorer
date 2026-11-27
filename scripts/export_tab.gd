@@ -52,7 +52,9 @@ func _init() -> void:
 	frames_spin.value_changed.connect(func(_v: float): _invalidate())
 	size_spin.value_changed.connect(func(_v: float): _invalidate())
 	outline_check.text = "Outline"
-	outline_check.toggled.connect(func(_on: bool): _rebuild_sheet())
+	outline_check.toggled.connect(func(on: bool):
+		_renderer.set_outline(on) # the depth lines are part of the render
+		_invalidate())
 	left.add_child(outline_check)
 	grid_check.text = "Grid lines"
 	grid_check.toggled.connect(func(_on: bool): _rebuild_sheet())
@@ -171,6 +173,7 @@ func render_now() -> void:
 	var use_anim := anim != &"" and player != null and player.has_animation(anim)
 	var times := current_times()
 	_renderer.set_frame_size(int(size_spin.value))
+	_renderer.set_outline(outline_check.button_pressed)
 	status_label.text = "Rendering %d frames..." % times.size()
 	var frames := await _renderer.render_frames(camera, _view_container.size, player if use_anim else null, anim, times, func(): return gen != generation)
 	if gen != generation: return
@@ -193,7 +196,7 @@ func set_frames(frames: Array[Image]) -> void:
 ## Rebuild the sheet from the kept frames (no re-render). Ignored while the preview is stale.
 func _rebuild_sheet() -> void:
 	if _stale or _frames.is_empty(): return
-	sheet = SpritesheetBuilder.compose(_frames, outline_check.button_pressed, grid_check.button_pressed)
+	sheet = SpritesheetBuilder.compose(_frames, false, grid_check.button_pressed) # outline lines are drawn by the render
 	_preview.set_texture(ImageTexture.create_from_image(sheet))
 	export_button.disabled = false
 	status_label.text = "%d frames, sheet %dx%d px" % [_frames.size(), sheet.get_width(), sheet.get_height()]

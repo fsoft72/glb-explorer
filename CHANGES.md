@@ -73,3 +73,7 @@
 - `shaders/depth_outline.gdshader`: depth-edge post-process (lines on the far side of depth steps), works in Compatibility.
 - `FrameRenderer.set_outline/is_outline_enabled`; layer 3 outline quad; `OrbitCamera` culls layers 1+2 only.
 - `samples/overlap.glb` (torso + arm), `tools/outline_check.gd`.
+
+## Inner outline - Task 2/3
+- Outline checkbox re-renders and enables the depth-edge pass (inner and outer lines, 1 px). The CPU ring is no longer applied in the export (it doubled the outer line).
+- `tools/export_sample.gd` now exports `samples/overlap.glb`.
