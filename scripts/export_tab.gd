@@ -1,0 +1,149 @@
+class_name ExportTab
+extends HSplitContainer
+## "2D Export" tab: left = 3D camera view + animation dropdown, right = live
+## spritesheet preview and Export PNG button.
+
+const STATIC_POSE_LABEL := "(static pose)"
+const DEBOUNCE_SECONDS := 0.35
+const LEFT_MIN_WIDTH := 380.0
+const HINT_NO_MODEL := "Open a GLB in the 3D Viewer tab"
+
+var camera := OrbitCamera.new()
+var anim_select := OptionButton.new()
+var export_button := Button.new()
+var status_label := Label.new()
+var sheet: Image = null
+
+var _viewer: Viewer
+var _view_container := SubViewportContainer.new()
+var _sub := SubViewport.new()
+var _preview := TextureRect.new()
+var _renderer := FrameRenderer.new()
+var _debounce := Timer.new()
+var _dialog := FileDialog.new()
+var _generation := 0
+var _has_model := false
+var _last_signature: Array = []
+
+
+func _init() -> void:
+	var left := VBoxContainer.new()
+	left.custom_minimum_size.x = LEFT_MIN_WIDTH
+	_view_container.stretch = true
+	_view_container.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	camera.current = true
+	_sub.add_child(camera)
+	_view_container.add_child(_sub)
+	_view_container.add_child(FrameGuide.new())
+	left.add_child(_view_container)
+	anim_select.item_selected.connect(func(_i: int): _debounce.start())
+	left.add_child(anim_select)
+	add_child(left)
+	var right := VBoxContainer.new()
+	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var checker := CheckerRect.new()
+	checker.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_preview.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_preview.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_preview.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_preview.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	checker.add_child(_preview)
+	right.add_child(checker)
+	status_label.text = HINT_NO_MODEL
+	right.add_child(status_label)
+	export_button.text = "Export PNG"
+	export_button.disabled = true
+	export_button.pressed.connect(func(): _dialog.popup_centered_ratio(0.6))
+	right.add_child(export_button)
+	add_child(right)
+	_debounce.one_shot = true
+	_debounce.wait_time = DEBOUNCE_SECONDS
+	_debounce.timeout.connect(func(): render_now())
+	add_child(_debounce)
+	_dialog.file_mode = FileDialog.FILE_MODE_SAVE_FILE
+	_dialog.access = FileDialog.ACCESS_FILESYSTEM
+	_dialog.use_native_dialog = true
+	_dialog.filters = PackedStringArray(["*.png ; PNG image"])
+	_dialog.current_file = "spritesheet.png"
+	_dialog.file_selected.connect(_on_export_path_selected)
+	add_child(_dialog)
+
+
+## Connect to the viewer (must already be inside the scene tree).
+func setup(viewer: Viewer) -> void:
+	_viewer = viewer
+	_sub.world_3d = viewer.get_world_3d()
+	add_child(_renderer)
+	_renderer.setup(viewer.get_world_3d())
+	viewer.model_shown.connect(_on_model_shown)
+
+
+## Restart the debounce timer when the camera or the left pane changed.
+func _process(_delta: float) -> void:
+	var signature := [camera.transform, camera.fov, _view_container.size]
+	if signature == _last_signature: return
+	_last_signature = signature
+	if _has_model: _debounce.start()
+
+
+## Names listed in the animation dropdown.
+func get_animation_names() -> Array:
+	var out: Array = []
+	for i in anim_select.item_count: out.append(StringName(anim_select.get_item_text(i)))
+	return out
+
+
+## Selected animation, or an empty name for the static pose.
+func selected_animation() -> StringName:
+	if anim_select.selected < 0: return &""
+	var text := anim_select.get_item_text(anim_select.selected)
+	return &"" if text == STATIC_POSE_LABEL else StringName(text)
+
+
+## Render all frames now and refresh the preview. A newer call cancels an older one.
+func render_now() -> void:
+	if not _has_model:
+		status_label.text = HINT_NO_MODEL
+		return
+	_generation += 1
+	var gen := _generation
+	var anim := selected_animation()
+	var player := _viewer.anim_player
+	var use_anim := anim != &"" and player != null and player.has_animation(anim)
+	var times := SpritesheetBuilder.frame_times(player.get_animation(anim).length if use_anim else 0.0)
+	status_label.text = "Rendering %d frames..." % times.size()
+	var frames := await _renderer.render_frames(camera, _view_container.size, player if use_anim else null, anim, times, func(): return gen != _generation)
+	if gen != _generation: return
+	if frames.is_empty():
+		status_label.text = "Rendering is not available on this display"
+		return
+	sheet = SpritesheetBuilder.build(frames, SpritesheetBuilder.columns_for(frames.size()))
+	_preview.texture = ImageTexture.create_from_image(sheet)
+	export_button.disabled = false
+	status_label.text = "%d frames, sheet %dx%d px" % [frames.size(), sheet.get_width(), sheet.get_height()]
+
+
+## Save the current sheet as PNG. Returns ERR_UNCONFIGURED when nothing was rendered.
+func save_png(path: String) -> Error:
+	if sheet == null: return ERR_UNCONFIGURED
+	return sheet.save_png(path)
+
+
+## Frame the camera on the new model, refill the dropdown, schedule a render.
+func _on_model_shown(result: Dictionary) -> void:
+	var bounds: AABB = result.bounds
+	camera.frame(Vector3.ZERO, bounds.size.length() * 0.5)
+	anim_select.clear()
+	var player: AnimationPlayer = result.anim_player
+	if player != null:
+		for n in player.get_animation_list():
+			if n != &"RESET": anim_select.add_item(String(n))
+	if anim_select.item_count == 0: anim_select.add_item(STATIC_POSE_LABEL)
+	_has_model = true
+	_debounce.start()
+
+
+## Write the sheet to the chosen path and report the result.
+func _on_export_path_selected(path: String) -> void:
+	var err := save_png(path)
+	status_label.text = "Saved " + path.get_file() if err == OK else "Cannot save PNG: " + error_string(err)

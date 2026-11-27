@@ -11,6 +11,7 @@ const AMBIENT_ENERGY := 0.6
 
 var _viewport := SubViewport.new()
 var _camera := Camera3D.new()
+var _busy := false
 
 
 ## Vertical FOV (degrees) of the square render so it covers the centered square
@@ -44,6 +45,10 @@ func setup(world: World3D) -> void:
 ## `is_cancelled` (Callable returning bool) becomes true.
 func render_frames(source: Camera3D, view_size: Vector2, player: AnimationPlayer, anim: StringName, times: PackedFloat32Array, is_cancelled: Callable) -> Array[Image]:
 	var out: Array[Image] = []
+	while _busy:
+		if is_cancelled.call(): return out
+		await get_tree().process_frame
+	_busy = true
 	_camera.global_transform = source.global_transform
 	_camera.near = source.near
 	_camera.far = source.far
@@ -61,8 +66,12 @@ func render_frames(source: Camera3D, view_size: Vector2, player: AnimationPlayer
 		_viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
 		await RenderingServer.frame_post_draw
 		var img := _viewport.get_texture().get_image()
+		if img == null or img.is_empty():
+			out.clear()
+			break
 		img.convert(Image.FORMAT_RGBA8)
 		out.append(img)
 	if use_anim:
 		player.seek(0.0, true)
+	_busy = false
 	return out

@@ -38,3 +38,8 @@
 ## 2D Export - Task 2
 - `scripts/frame_renderer.gd`: offscreen transparent render of animation frames; grid and overlay moved to visual layer 2; `Viewer.model_shown` signal.
 - `tools/render_check.gd`: real-display check producing `tests/out/render_check.png`.
+
+## 2D Export - Task 3
+- `scripts/export_tab.gd`, `checker_rect.gd`, `frame_guide.gd`: "2D Export" tab (3D camera view + animation dropdown, live spritesheet preview, Export PNG).
+- `main.gd`: TabContainer with "3D Viewer" and "2D Export"; Home resets the active tab camera.
+- `FrameRenderer` serializes concurrent renders and tolerates displays without rendering.

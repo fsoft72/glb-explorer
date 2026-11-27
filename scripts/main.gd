@@ -3,6 +3,8 @@ extends Control
 
 var panel := UiPanel.new()
 var viewer := Viewer.new()
+var tabs := TabContainer.new()
+var export_tab := ExportTab.new()
 
 var _view_modes := ViewModes.new()
 var _mode := ViewModes.Mode.TEXTURED
@@ -10,9 +12,11 @@ var _dialog := FileDialog.new()
 
 
 func _ready() -> void:
+	tabs.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(tabs)
 	var row := HBoxContainer.new()
-	row.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	add_child(row)
+	row.name = "3D Viewer"
+	tabs.add_child(row)
 	var container := SubViewportContainer.new()
 	container.stretch = true
 	container.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -24,6 +28,10 @@ func _ready() -> void:
 	sub.add_child(viewer)
 	row.add_child(container)
 	row.add_child(panel)
+	export_tab.name = "2D Export"
+	tabs.add_child(export_tab)
+	export_tab.setup(viewer)
+	tabs.tab_changed.connect(_on_tab_changed)
 	_setup_dialog()
 	_connect_signals()
 	get_window().files_dropped.connect(_on_files_dropped)
@@ -33,8 +41,14 @@ func _ready() -> void:
 func _input(event: InputEvent) -> void:
 	if not (event is InputEventKey and event.pressed and event.keycode == KEY_HOME): return
 	if get_viewport().gui_get_focus_owner() is LineEdit: return
-	viewer.camera.reset()
+	var cam: OrbitCamera = export_tab.camera if tabs.current_tab == 1 else viewer.camera
+	cam.reset()
 	get_viewport().set_input_as_handled()
+
+
+## Refresh the spritesheet preview when the 2D Export tab is opened.
+func _on_tab_changed(tab: int) -> void:
+	if tab == 1: export_tab.render_now()
 
 
 ## Load a GLB file into the viewer. Errors are shown in the status label and
