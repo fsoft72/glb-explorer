@@ -55,3 +55,6 @@
 
 ## Export options - Task 1
 - `SpritesheetBuilder`: `auto_count`, `times_for_count`, `outline`, `draw_grid`, `compose`.
+
+## Export options - Task 2
+- `scripts/zoom_view.gd`: preview with wheel zoom around the cursor (0.25x-16x), left-drag pan, double click fit.

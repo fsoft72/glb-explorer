@@ -17,7 +17,7 @@ var sheet: Image = null
 var _viewer: Viewer
 var _view_container := SubViewportContainer.new()
 var _sub := SubViewport.new()
-var _preview := TextureRect.new()
+var _preview := ZoomView.new()
 var _renderer := FrameRenderer.new()
 var _debounce := Timer.new()
 var _dialog := FileDialog.new()
@@ -43,14 +43,8 @@ func _init() -> void:
 	add_child(left)
 	var right := VBoxContainer.new()
 	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var checker := CheckerRect.new()
-	checker.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_preview.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_preview.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	_preview.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	_preview.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-	checker.add_child(_preview)
-	right.add_child(checker)
+	_preview.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	right.add_child(_preview)
 	status_label.text = HINT_NO_MODEL
 	right.add_child(status_label)
 	export_button.text = "Export PNG"
@@ -128,13 +122,13 @@ func render_now() -> void:
 	if gen != generation: return
 	if frames.is_empty():
 		sheet = null
-		_preview.texture = null
+		_preview.set_texture(null)
 		export_button.disabled = true
 		status_label.text = "Rendering is not available on this display"
 		return
 	_stale = false
 	sheet = SpritesheetBuilder.build(frames, SpritesheetBuilder.columns_for(frames.size()))
-	_preview.texture = ImageTexture.create_from_image(sheet)
+	_preview.set_texture(ImageTexture.create_from_image(sheet))
 	export_button.disabled = false
 	status_label.text = "%d frames, sheet %dx%d px" % [frames.size(), sheet.get_width(), sheet.get_height()]
 
@@ -177,7 +171,7 @@ func _on_model_shown(result: Dictionary) -> void:
 	if anim_select.item_count == 0: anim_select.add_item(STATIC_POSE_LABEL)
 	_has_model = true
 	sheet = null
-	_preview.texture = null
+	_preview.set_texture(null)
 	_invalidate()
 
 
