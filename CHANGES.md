@@ -92,3 +92,6 @@
 
 ## Auto-fit - Task 2
 - ExportTab fits the camera to the real rendered figure (union of visible pixels over all frames) on model load, animation change and with the "Fit to animation" button; up to 3 passes.
+
+## Auto-fit - Task 3
+- Verified on /ramdisk/player.glb (Dead): converges in 4 passes, figure union fills ~93% of the frame. Clipped floor 1.15 (1.5 oscillated), PASS_LIMIT 5.

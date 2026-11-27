@@ -20,7 +20,7 @@ func _run() -> String:
 	var off: Dictionary = FrameFit.adjustment(Rect2i(74, 44, 20, 20), 128)
 	if not (off.shift as Vector2).is_equal_approx(Vector2(20, -10)): return "off-center shift should be (20,-10), got %s" % off.shift
 	var clipped: Dictionary = FrameFit.adjustment(Rect2i(0, 0, 128, 128), 128)
-	if clipped.scale < FrameFit.CLIPPED_MIN_SCALE: return "a box touching the border should pull back at least 1.5x"
+	if clipped.scale < FrameFit.CLIPPED_MIN_SCALE: return "a box touching the border should pull back at least 1.15x"
 	var empty: Dictionary = FrameFit.adjustment(Rect2i(), 128)
 	if not empty.done: return "an empty box has nothing to fit"
 	var frames: Array[Image] = [_frame_with_box(Rect2i(10, 10, 20, 20)), _frame_with_box(Rect2i(50, 40, 30, 30))]

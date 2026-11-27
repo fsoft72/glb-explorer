@@ -3,10 +3,10 @@ extends RefCounted
 ## Pure maths for fitting the export camera to the real (rendered) extent of the figure.
 
 const FILL := 0.9 ## Fraction of the frame the largest side of the figure should fill.
-const PASS_LIMIT := 3 ## Maximum number of fit passes (render, measure, adjust).
+const PASS_LIMIT := 5 ## Maximum number of fit passes (render, measure, adjust).
 const SHIFT_TOLERANCE_PX := 2.0
 const SCALE_TOLERANCE := 0.08
-const CLIPPED_MIN_SCALE := 1.5 ## Pull back at least this much when the figure touches the frame border.
+const CLIPPED_MIN_SCALE := 1.15 ## Pull back at least this much when the figure touches the frame border (more overshoots and oscillates).
 
 
 ## Union of the visible (alpha > 0) areas of all frames; an empty Rect2i when nothing is visible.

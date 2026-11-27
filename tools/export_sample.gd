@@ -1,6 +1,7 @@
 extends SceneTree
 ## Dev tool (needs a real display): exercises the 2D Export tab end to end.
 ## Usage: godot --path . -s tools/export_sample.gd -- [glb path] [zoom steps] [animation name]
+## The export camera fits the figure automatically; the tool waits for the fit passes to settle.
 ## Writes tests/out/export_sample.png (sheet) and tests/out/export_tab.png (window screenshot).
 
 
@@ -14,7 +15,7 @@ func _init() -> void:
 	main.tabs.current_tab = 1
 	var tab = main.export_tab
 	tab.size_spin.value = 128
-	if args.size() > 1: tab.camera.zoom(float(args[1])) # extra zoom steps (0.9^n distance)
+	if args.size() > 1 and float(args[1]) != 0.0: tab.camera.zoom(float(args[1])) # extra zoom steps (0.9^n distance)
 	if args.size() > 2:
 		var names: Array = tab.get_animation_names()
 		var idx := names.find(StringName(args[2]))
@@ -31,10 +32,11 @@ func _init() -> void:
 		waited += 1
 	# The camera is re-framed once the pane has a size, which schedules one more render: let it settle.
 	for i in 90: await process_frame
-	while main.export_tab.status_label.text.begins_with("Rendering") and waited < 1800:
+	while (main.export_tab.status_label.text.begins_with("Rendering") or main.export_tab.status_label.text.begins_with("Updating") or main.export_tab._fit_requested) and waited < 3000:
 		await process_frame
 		waited += 1
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path("res://tests/out"))
+	print("fit_requested=", tab._fit_requested, " passes=", tab._fit_passes, " distance=", tab.camera.distance)
 	print("save=", main.export_tab.save_png("res://tests/out/export_sample.png"), " status=", main.export_tab.status_label.text)
 	root.get_texture().get_image().save_png("res://tests/out/export_tab.png")
 	quit()
