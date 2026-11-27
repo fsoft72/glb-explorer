@@ -1,5 +1,6 @@
 extends SceneTree
 ## Dev tool (needs a real display): exercises the 2D Export tab end to end.
+## Usage: godot --path . -s tools/export_sample.gd -- [glb path] [zoom steps] [animation name]
 ## Writes tests/out/export_sample.png (sheet) and tests/out/export_tab.png (window screenshot).
 
 
@@ -8,10 +9,19 @@ func _init() -> void:
 	root.add_child(main)
 	root.size = Vector2i(1280, 800)
 	await process_frame
-	main.open_file("res://samples/overlap.glb")
+	var args := OS.get_cmdline_user_args()
+	main.open_file(args[0] if args.size() > 0 else "res://samples/overlap.glb")
 	main.tabs.current_tab = 1
 	var tab = main.export_tab
 	tab.size_spin.value = 128
+	if args.size() > 1: tab.camera.zoom(float(args[1])) # extra zoom steps (0.9^n distance)
+	if args.size() > 2:
+		var names: Array = tab.get_animation_names()
+		var idx := names.find(StringName(args[2]))
+		print("animations=", names)
+		if idx >= 0:
+			tab.anim_select.select(idx)
+			tab.anim_select.item_selected.emit(idx)
 	tab.outline_check.button_pressed = true
 	await process_frame
 	# Renders are debounced and may be superseded: wait until a sheet exists and the status settled.

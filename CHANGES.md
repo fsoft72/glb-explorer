@@ -81,3 +81,7 @@
 ## Inner outline - review fix
 - Depth pass draws inner lines only (outer ring is the alpha-based CPU outline again, so alpha-blended parts keep their outline and the outer line stays 1 px).
 - Depth linearized from camera near/far (reversed-Z depth texture, also in Compatibility).
+
+## Real-model check
+- Tried `/ramdisk/player.glb` (51 MB, 6 animations): export works. Fixed a stray "AnimationPlayer has no current animation" log when the player was idle. Threshold 0.007 gave noisy specks on the shirt, kept 0.02.
+- `tools/export_sample.gd` accepts `-- <glb> <zoom steps> <animation>`.

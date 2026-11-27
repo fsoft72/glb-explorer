@@ -137,7 +137,9 @@ func _render_locked(source: Camera3D, view_size: Vector2, player: AnimationPlaye
 
 ## Remember what the player was doing so a render does not disturb it.
 func _save_player_state(player: AnimationPlayer) -> Dictionary:
-	return { "anim": player.current_animation, "pos": player.current_animation_position, "playing": player.is_playing() }
+	var anim := player.current_animation
+	var pos := player.current_animation_position if anim != "" else 0.0 # reading it without a current animation logs an error
+	return { "anim": anim, "pos": pos, "playing": player.is_playing() }
 
 
 ## Put the player back as it was before the render.
