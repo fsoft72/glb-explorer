@@ -95,3 +95,6 @@
 
 ## Auto-fit - Task 3
 - Verified on /ramdisk/player.glb (Dead): converges in 4 passes, figure union fills ~93% of the frame. Clipped floor 1.15 (1.5 oscillated), PASS_LIMIT 5.
+
+## Palette - Task 1
+- `scripts/palette_builder.gd`: shared palette over all frames (equal frame weight, 5-bit buckets, median cut in Oklab), hard alpha on apply.
