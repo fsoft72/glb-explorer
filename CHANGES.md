@@ -31,3 +31,6 @@
 
 ## Grid toggle
 - "Show grid" checkbox in the View section (default on).
+
+## 2D Export - Task 1
+- `scripts/spritesheet_builder.gd`: columns, frame times (12 fps, max 128 frames), sheet assembly.
