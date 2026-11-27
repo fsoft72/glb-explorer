@@ -23,6 +23,8 @@ var outline_check := CheckBox.new()
 var grid_check := CheckBox.new()
 var palette_check := CheckBox.new()
 var palette_spin := SpinBox.new()
+var style_select := OptionButton.new() ## Pixel art style preset (see PixelStyles); None = no style.
+var dither_slider := HSlider.new() ## Dither strength 0..1 (used by styles that dither).
 var palette := PackedColorArray() ## Current output palette (empty when off or not computed yet).
 var sprite_player := SpritePlayer.new()
 var preview_split := HSplitContainer.new() ## Draggable divider: sheet preview | animated preview.
@@ -44,6 +46,8 @@ var _palette_generation := 0
 var _palette_builder: PaletteBuilder = null ## Histogram over _palette_source; reused when only the color count changes.
 var _palette_source: Array[Image] = [] ## Hard-alpha, outlined frames the histogram was built from.
 var _palette_busy := false
+var _styles: Array[Dictionary] = PixelStyles.all()
+var _palette_before_style := false ## Palette checkbox state to restore when the style goes back to None.
 var _fit_requested := false ## A fit measures the next rendered frames and nudges the camera.
 var _fit_passes := 0
 var _fit_clipped_streak := 0
@@ -84,6 +88,28 @@ func _init() -> void:
 	palette_check.text = "Limit palette (hard alpha)"
 	palette_check.toggled.connect(_on_palette_toggled)
 	left.add_child(palette_check)
+	for style in _styles: style_select.add_item(style.name)
+	style_select.item_selected.connect(_on_style_selected)
+	var style_row := HBoxContainer.new()
+	var style_label := Label.new()
+	style_label.text = "Style"
+	style_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	style_row.add_child(style_label)
+	style_row.add_child(style_select)
+	left.add_child(style_row)
+	var dither_row := HBoxContainer.new()
+	var dither_label := Label.new()
+	dither_label.text = "Dither strength"
+	dither_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	dither_row.add_child(dither_label)
+	dither_slider.min_value = 0.0
+	dither_slider.max_value = 1.0
+	dither_slider.step = 0.05
+	dither_slider.custom_minimum_size.x = 120.0
+	dither_slider.editable = false
+	dither_slider.value_changed.connect(func(_v: float): if _current_style().dither > 0: _apply_palette())
+	dither_row.add_child(dither_slider)
+	left.add_child(dither_row)
 	grid_check.text = "Grid lines"
 	grid_check.toggled.connect(func(_on: bool): _rebuild_sheet())
 	left.add_child(grid_check)
@@ -310,6 +336,34 @@ func wait_palette() -> void:
 	while _palette_busy: await get_tree().process_frame
 
 
+## The selected style preset.
+func _current_style() -> Dictionary:
+	return _styles[style_select.selected]
+
+
+## Style dropdown: a style forces the palette on (fixed colors, or an adaptive count preset);
+## None gives the palette controls back with their previous state.
+func _on_style_selected(index: int) -> void:
+	var style := _styles[index]
+	var was_none := not palette_check.disabled
+	if index == PixelStyles.NONE_INDEX:
+		palette_check.disabled = false
+		palette_spin.editable = true
+		dither_slider.editable = false
+		palette_check.set_pressed_no_signal(_palette_before_style)
+	else:
+		if was_none: _palette_before_style = palette_check.button_pressed
+		palette_check.set_pressed_no_signal(true)
+		palette_check.disabled = true
+		palette_spin.editable = style.palette.is_empty()
+		if style.palette.is_empty(): palette_spin.set_value_no_signal(style.colors)
+		dither_slider.editable = style.dither > 0
+		dither_slider.set_value_no_signal(style.strength)
+	_clear_palette()
+	if palette_check.button_pressed: _apply_palette()
+	else: _rebuild_sheet()
+
+
 ## Cancel a running palette computation and forget the palette.
 func _clear_palette() -> void:
 	_palette_generation += 1
@@ -337,17 +391,21 @@ func _apply_palette() -> void:
 	_palette_busy = true
 	export_button.disabled = true
 	status_label.text = "Palette: %d colors..." % int(palette_spin.value)
+	var style := _current_style()
 	var builder := _palette_builder
 	var source := _palette_source
 	var budget := 0
 	if builder == null: # first pass: hard alpha, outline, histogram (skipped when only the count changed)
 		builder = PaletteBuilder.new()
 		source = []
+		var style_cache := {} ## Color transform results, valid for this style only.
+		if not style.palette.is_empty(): builder.set_palette(style.palette, style.lightness_only)
 		for frame in _frames:
 			var hard := PaletteBuilder.harden_alpha(frame)
-			var prepared := SpritesheetBuilder.outline(hard) if outline_check.button_pressed else hard
+			var styled := PixelStyles.transform(hard, style, style_cache)
+			var prepared := SpritesheetBuilder.outline(styled) if outline_check.button_pressed else styled
 			source.append(prepared)
-			builder.add_frame(prepared)
+			if style.palette.is_empty(): builder.add_frame(prepared)
 			budget += frame.get_width() * frame.get_height()
 			if budget >= PALETTE_CHUNK_PIXELS:
 				budget = 0
@@ -355,7 +413,8 @@ func _apply_palette() -> void:
 				if gen != _palette_generation: return
 		_palette_builder = builder
 		_palette_source = source
-	var colors := builder.build(int(palette_spin.value))
+	var colors: PackedColorArray = style.palette if not style.palette.is_empty() else builder.build(int(palette_spin.value))
+	builder.set_dither(style.dither, dither_slider.value)
 	var mapped: Array[Image] = []
 	for frame in source:
 		mapped.append(builder.apply(frame))

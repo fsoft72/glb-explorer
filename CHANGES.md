@@ -126,3 +126,9 @@
 
 ## Resizable previews
 - A draggable divider between the sheet preview and the animated preview (each keeps a 200 px minimum; initial split 1 : 0.4). `tools/export_sample.gd` takes a split offset argument.
+
+## Pixel art styles
+- `scripts/pixel_styles.gd`: 9 presets (None, Toon bands, Flat colors, Dithered, Game Boy, Arcade 80s, Atari 2600, C64, Amiga) with a pre-palette color transform (Oklab bands, saturation, gray, 12 bit snap).
+- `PaletteBuilder`: `set_palette` (fixed palette, optional lightness-only matching), `set_dither` (ordered Bayer 2/4/8, stable between frames), public `to_oklab` and `bayer_matrix`.
+- 2D Export tab: "Style" dropdown and "Dither strength" slider; a style forces the palette on and locks its controls, None restores them.
+- Atari 2600 palette is an approximation (16 hues x 8 lightness steps in Oklab), no per scanline limits.

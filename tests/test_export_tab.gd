@@ -193,6 +193,37 @@ func _run() -> String:
 	await tab.wait_palette()
 	if tab.palette.is_empty(): return "new frames with the palette on should recompute it"
 	tab.palette_check.button_pressed = false
+	# Styles: a fixed palette style forces the palette on and locks the controls; None restores them.
+	tab.grid_check.button_pressed = false
+	tab.set_frames(pframes)
+	var gb_index := -1
+	for i in tab.style_select.item_count: if tab.style_select.get_item_text(i) == "Game Boy": gb_index = i
+	if gb_index < 0: return "Game Boy style missing from the dropdown"
+	tab.style_select.select(gb_index)
+	tab.style_select.item_selected.emit(gb_index)
+	if not tab.palette_check.button_pressed or not tab.palette_check.disabled: return "a style should force the palette on and lock the checkbox"
+	if tab.palette_spin.editable: return "a fixed palette style should lock the colors spin"
+	if not tab.dither_slider.editable: return "Game Boy dithers, so the strength slider should be enabled"
+	await tab.wait_palette()
+	if tab.palette.size() != 4: return "Game Boy palette should have 4 colors, got %d" % tab.palette.size()
+	if _distinct_colors(tab.sheet) > 4: return "Game Boy sheet should use at most 4 colors, got %d" % _distinct_colors(tab.sheet)
+	tab.dither_slider.value = 0.0
+	await tab.wait_palette()
+	if _distinct_colors(tab.sheet) > 4: return "dither strength 0 must still respect the palette"
+	tab.style_select.select(0)
+	tab.style_select.item_selected.emit(0)
+	if tab.palette_check.button_pressed or tab.palette_check.disabled or not tab.palette_spin.editable: return "None should restore the previous palette controls"
+	if not tab.palette.is_empty(): return "None with the palette off should clear the palette"
+	if _distinct_colors(tab.sheet) <= 8: return "None should show the original colors again"
+	var toon_index := -1
+	for i in tab.style_select.item_count: if tab.style_select.get_item_text(i) == "Toon bands": toon_index = i
+	tab.style_select.select(toon_index)
+	tab.style_select.item_selected.emit(toon_index)
+	await tab.wait_palette()
+	if tab.palette.is_empty() or tab.palette.size() > 16: return "Toon bands should use an adaptive palette of at most 16 colors"
+	if not tab.palette_spin.editable: return "an adaptive style leaves the colors spin enabled"
+	tab.style_select.select(0)
+	tab.style_select.item_selected.emit(0)
 	# Hard alpha + outline: the ring follows the thresholded figure (no gap, no specks around faint pixels).
 	var ring_frame := Image.create(8, 8, false, Image.FORMAT_RGBA8)
 	for x in 3: ring_frame.set_pixel(x, 3, Color8(200, 50, 50, 255))
