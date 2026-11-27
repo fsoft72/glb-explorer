@@ -17,6 +17,7 @@ var _viewport := SubViewport.new()
 var _camera := Camera3D.new()
 var _busy := false
 var _outline_quad := MeshInstance3D.new()
+var _outline_material := ShaderMaterial.new()
 var _frame_size := FRAME_SIZE
 
 
@@ -42,11 +43,9 @@ func is_outline_enabled() -> bool:
 func _setup_outline_quad() -> void:
 	var quad := QuadMesh.new()
 	quad.size = Vector2(2.0, 2.0)
-	var material := ShaderMaterial.new()
-	material.shader = OUTLINE_SHADER
-	material.set_shader_parameter("compat_depth", RenderingServer.get_current_rendering_method() == "gl_compatibility")
+	_outline_material.shader = OUTLINE_SHADER
 	_outline_quad.mesh = quad
-	_outline_quad.material_override = material
+	_outline_quad.material_override = _outline_material
 	_outline_quad.layers = OUTLINE_LAYER
 	_outline_quad.extra_cull_margin = 16384.0
 	_outline_quad.visible = false
@@ -111,6 +110,8 @@ func _render_locked(source: Camera3D, view_size: Vector2, player: AnimationPlaye
 	_camera.near = source.near
 	_camera.far = source.far
 	_camera.fov = square_fov(source.fov, view_size)
+	_outline_material.set_shader_parameter("near_plane", _camera.near)
+	_outline_material.set_shader_parameter("far_plane", _camera.far)
 	var use_anim := is_instance_valid(player) and anim != &"" and player.has_animation(anim)
 	var saved := _save_player_state(player) if use_anim else {}
 	if use_anim:

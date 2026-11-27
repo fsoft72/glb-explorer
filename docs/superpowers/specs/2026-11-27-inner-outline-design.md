@@ -8,8 +8,8 @@ Screen-space depth-edge post-process drawn inside the offscreen export render. A
 
 ## Behaviour
 
-- Outline checkbox = depth edges (GPU, inside every rendered frame) + the existing CPU silhouette ring (kept: it also covers alpha-cut areas that write no depth). Both are 1 px at the frame size, black.
-- A pixel gets a line when it is the FAR side of a depth step: a neighbour (left, right, up or down) is nearer by more than 2 percent of the pixel's view depth, while the opposite neighbour is not (this ignores smooth slopes). Background counts as infinitely far, so the outer ring also comes out of this pass.
+- Outline checkbox = depth edges (GPU, inside every rendered frame) + the existing CPU silhouette ring (kept: it also covers alpha-cut areas that write no depth). Both are 1 px at the frame size, black. The CPU ring draws the outer silhouette from alpha (it covers alpha-blended parts, which write no depth); the depth pass draws only the inner lines, so the outer line stays 1 px.
+- A pixel gets a line when it is the FAR side of a depth step: a neighbour (left, right, up or down) is nearer by more than 2 percent of the pixel's view depth, while the opposite neighbour is not (this ignores smooth slopes). Background pixels are skipped by the shader (the pass draws inner lines only).
 - Toggling Outline now re-renders (invalidate), because the lines are part of the render. Grid still rebuilds instantly.
 - Works in Compatibility and Forward+ (depth texture only; the normal-roughness texture is Forward+ only and is not used). The shader converts depth to view depth with the renderer-specific NDC rule (Compatibility: depth * 2 - 1).
 

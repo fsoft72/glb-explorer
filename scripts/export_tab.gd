@@ -27,7 +27,7 @@ var _debounce := Timer.new()
 var _dialog := FileDialog.new()
 var generation := 0 ## Incremented whenever a render starts or is invalidated.
 var _stale := true
-var _frames: Array[Image] = [] ## Raw rendered frames (before outline and grid).
+var _frames: Array[Image] = [] ## Rendered frames (inner outline lines included; outer ring and grid are added in compose).
 var _has_model := false
 var _last_signature: Array = []
 var _pending_radius := -1.0 ## Radius waiting to be framed once the pane has a real size.
@@ -196,7 +196,7 @@ func set_frames(frames: Array[Image]) -> void:
 ## Rebuild the sheet from the kept frames (no re-render). Ignored while the preview is stale.
 func _rebuild_sheet() -> void:
 	if _stale or _frames.is_empty(): return
-	sheet = SpritesheetBuilder.compose(_frames, false, grid_check.button_pressed) # outline lines are drawn by the render
+	sheet = SpritesheetBuilder.compose(_frames, outline_check.button_pressed, grid_check.button_pressed)
 	_preview.set_texture(ImageTexture.create_from_image(sheet))
 	export_button.disabled = false
 	status_label.text = "%d frames, sheet %dx%d px" % [_frames.size(), sheet.get_width(), sheet.get_height()]

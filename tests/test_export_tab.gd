@@ -80,7 +80,7 @@ func _run() -> String:
 	if tab._renderer.is_outline_enabled(): return "unchecking Outline should disable the outline pass"
 	tab.outline_check.button_pressed = true
 	tab.set_frames([f0, f1] as Array[Image])
-	if tab.sheet.get_pixel(3, 4).a != 0.0: return "the outline comes from the render: no extra CPU ring (it would make the outer line 2 px)"
+	if tab.sheet.get_pixel(3, 4) != Color.BLACK: return "outer ring expected from the alpha-based CPU outline (covers alpha-blended parts that write no depth)"
 	var gen_grid: int = tab.generation
 	var plain_data: PackedByteArray = tab.sheet.get_data()
 	tab.grid_check.button_pressed = true

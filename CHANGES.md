@@ -77,3 +77,7 @@
 ## Inner outline - Task 2/3
 - Outline checkbox re-renders and enables the depth-edge pass (inner and outer lines, 1 px). The CPU ring is no longer applied in the export (it doubled the outer line).
 - `tools/export_sample.gd` now exports `samples/overlap.glb`.
+
+## Inner outline - review fix
+- Depth pass draws inner lines only (outer ring is the alpha-based CPU outline again, so alpha-blended parts keep their outline and the outer line stays 1 px).
+- Depth linearized from camera near/far (reversed-Z depth texture, also in Compatibility).
