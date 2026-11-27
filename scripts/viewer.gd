@@ -3,10 +3,12 @@ extends Node3D
 ## 3D scene: camera, lights, grid, the model pivot and the skeleton overlay.
 
 signal rotation_changed(degrees: Vector3)
+signal model_shown(result: Dictionary)
 
 const ALT_ROTATE_SPEED := 0.4
 const GRID_HALF_SIZE := 10
 const GRID_COLOR := Color(0.35, 0.35, 0.4)
+const HELPER_LAYER := 2 ## Visual layer for grid and overlay (hidden from exported frames).
 const BACKGROUND_COLOR := Color(0.16, 0.17, 0.2)
 
 var camera := OrbitCamera.new()
@@ -20,6 +22,7 @@ func _ready() -> void:
 	camera.current = true
 	add_child(camera)
 	add_child(pivot)
+	overlay.layers = HELPER_LAYER
 	add_child(overlay)
 	grid = _make_grid()
 	add_child(grid)
@@ -51,6 +54,7 @@ func show_model(result: Dictionary) -> void:
 	anim_player = result.anim_player
 	overlay.bind(result.skeletons)
 	camera.frame(Vector3.ZERO, bounds.size.length() * 0.5)
+	model_shown.emit(result)
 
 
 ## Show or hide the ground grid.
@@ -89,4 +93,5 @@ func _make_grid() -> MeshInstance3D:
 	im.surface_end()
 	var grid := MeshInstance3D.new()
 	grid.mesh = im
+	grid.layers = HELPER_LAYER
 	return grid

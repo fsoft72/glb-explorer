@@ -34,3 +34,7 @@
 
 ## 2D Export - Task 1
 - `scripts/spritesheet_builder.gd`: columns, frame times (12 fps, max 128 frames), sheet assembly.
+
+## 2D Export - Task 2
+- `scripts/frame_renderer.gd`: offscreen transparent render of animation frames; grid and overlay moved to visual layer 2; `Viewer.model_shown` signal.
+- `tools/render_check.gd`: real-display check producing `tests/out/render_check.png`.

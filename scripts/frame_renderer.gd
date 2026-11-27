@@ -1,0 +1,68 @@
+class_name FrameRenderer
+extends Node
+## Renders animation frames with a transparent background in an offscreen
+## SubViewport that shares the viewer's World3D. Grid and skeleton overlay live
+## on visual layer 2 and are culled here (cull mask = layer 1 only).
+
+const FRAME_SIZE := 128
+const MODEL_LAYER_MASK := 1
+const AMBIENT_COLOR := Color(0.7, 0.7, 0.75)
+const AMBIENT_ENERGY := 0.6
+
+var _viewport := SubViewport.new()
+var _camera := Camera3D.new()
+
+
+## Vertical FOV (degrees) of the square render so it covers the centered square
+## of side min(w, h) of a view of the given size seen with `fov_deg`.
+static func square_fov(fov_deg: float, view_size: Vector2) -> float:
+	if view_size.x <= 0.0 or view_size.y <= 0.0: return fov_deg
+	var ratio := minf(1.0, view_size.x / view_size.y)
+	return rad_to_deg(2.0 * atan(tan(deg_to_rad(fov_deg) * 0.5) * ratio))
+
+
+## Create the offscreen viewport and camera, rendering the given world.
+func setup(world: World3D) -> void:
+	_viewport.size = Vector2i(FRAME_SIZE, FRAME_SIZE)
+	_viewport.transparent_bg = true
+	_viewport.world_3d = world
+	_viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	var env := Environment.new()
+	env.background_mode = Environment.BG_CLEAR_COLOR
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = AMBIENT_COLOR
+	env.ambient_light_energy = AMBIENT_ENERGY
+	_camera.environment = env
+	_camera.cull_mask = MODEL_LAYER_MASK
+	_camera.current = true
+	_viewport.add_child(_camera)
+	add_child(_viewport)
+
+
+## Render one RGBA8 image per time. The camera copies `source`; the animation
+## `anim` of `player` is sampled with seek(). Returns an empty array when
+## `is_cancelled` (Callable returning bool) becomes true.
+func render_frames(source: Camera3D, view_size: Vector2, player: AnimationPlayer, anim: StringName, times: PackedFloat32Array, is_cancelled: Callable) -> Array[Image]:
+	var out: Array[Image] = []
+	_camera.global_transform = source.global_transform
+	_camera.near = source.near
+	_camera.far = source.far
+	_camera.fov = square_fov(source.fov, view_size)
+	var use_anim := player != null and anim != &"" and player.has_animation(anim)
+	if use_anim:
+		player.play(anim)
+		player.pause()
+	for t in times:
+		if is_cancelled.call():
+			out.clear()
+			break
+		if use_anim: player.seek(t, true)
+		await get_tree().process_frame
+		_viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
+		await RenderingServer.frame_post_draw
+		var img := _viewport.get_texture().get_image()
+		img.convert(Image.FORMAT_RGBA8)
+		out.append(img)
+	if use_anim:
+		player.seek(0.0, true)
+	return out
