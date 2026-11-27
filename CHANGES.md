@@ -61,3 +61,6 @@
 
 ## Export options - Task 3
 - 2D Export options: frame count, frame size (16-512 px), outline and grid-lines checkboxes (post-processing, no re-render). `FrameRenderer.set_frame_size`.
+
+## Export options - Task 4
+- Verified on a real display: 12 frames at 64 px gives a 256x192 RGBA sheet with outline and grid.
