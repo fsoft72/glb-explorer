@@ -123,6 +123,40 @@ func _run() -> String:
 	pb8.add_frame(rainbow)
 	if pb8.build(1000).size() > 256: return "palette is capped at 256 colors"
 	if pb8.build(0).size() > 1: return "a request for 0 colors is clamped to 1"
+	# (j) fixed palette: no histogram needed.
+	var black := Color8(0, 0, 0)
+	var white := Color8(255, 255, 255)
+	var fixed := PaletteBuilder.new()
+	fixed.set_palette(PackedColorArray([white, black]))
+	var fixed_out := fixed.apply(_img(4, Color8(230, 230, 230)))
+	if fixed_out.get_pixel(1, 1).to_rgba32() != white.to_rgba32(): return "bright gray should map to white with a fixed palette"
+	# (k) lightness only matching ignores hue: a saturated dark red maps to black, not to a colored entry.
+	var greens := PaletteBuilder.new()
+	greens.set_palette(PackedColorArray([Color8(15, 56, 15), Color8(155, 188, 15)]), true)
+	var dark_gray := greens.apply(_img(2, Color8(30, 30, 30)))
+	if dark_gray.get_pixel(0, 0).to_rgba32() != Color8(15, 56, 15).to_rgba32(): return "dark gray should map to the darkest green"
+	var light_gray := greens.apply(_img(2, Color8(220, 220, 220)))
+	if light_gray.get_pixel(0, 0).to_rgba32() != Color8(155, 188, 15).to_rgba32(): return "light gray should map to the lightest green"
+	# (l) ordered dither: mid gray splits between black and white, deterministic, strength 0 is flat.
+	var dith := PaletteBuilder.new()
+	dith.set_palette(PackedColorArray([black, white]))
+	dith.set_dither(4, 1.0)
+	var mid := _img(8, Color8(99, 99, 99)) # Oklab lightness 0.5: halfway between black and white
+	var d1 := dith.apply(mid)
+	var d2 := dith.apply(mid)
+	if d1.get_data() != d2.get_data(): return "dither must be deterministic"
+	var whites := 0
+	for y in 8:
+		for x in 8: if d1.get_pixel(x, y).r > 0.5: whites += 1
+	if whites < 20 or whites > 44: return "mid gray should dither to about half white, got %d of 64" % whites
+	dith.set_dither(4, 0.0)
+	if _colors(dith.apply(mid)).size() != 1: return "dither strength 0 should give a flat result"
+	dith.set_dither(0, 1.0)
+	if _colors(dith.apply(mid)).size() != 1: return "dither size 0 means off"
+	if PaletteBuilder.bayer_matrix(4).size() != 16 or PaletteBuilder.bayer_matrix(2)[0] != 0: return "bayer matrix size wrong"
+	# (m) 1x1 frame with dither does not crash.
+	dith.set_dither(8, 1.0)
+	dith.apply(_img(1, red))
 	return ""
 
 

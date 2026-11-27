@@ -12,6 +12,7 @@ const MIN_COLORS := 1
 const MAX_COLORS := 256
 const ALPHA_THRESHOLD := 128 ## Alpha byte at or above this counts as opaque.
 const SEED_WEIGHT_EXPONENT := 0.25 ## Seeding score = distance^2 * weight^this: 0 = pure farthest point, 1 = pure frequency.
+const DITHER_SPREAD := 96.0 ## Dither offset range in 8-bit channel units at strength 1.
 const CHROMA_BOOST := 3.0 ## Scale of the Oklab a/b axes in distances: hue and saturation differences count more than lightness steps.
 
 var _weight := PackedFloat64Array()
@@ -22,6 +23,10 @@ var _palette := PackedColorArray()
 var _palette_lab := PackedVector3Array()
 var _palette_bytes := PackedByteArray()
 var _lut := PackedInt32Array() ## Bucket to palette index, -1 when not computed yet.
+var _lightness_only := false ## Match by Oklab lightness only (gray styles such as Game Boy).
+var _dither_matrix := PackedInt32Array() ## Bayer thresholds, empty when dither is off.
+var _dither_size := 0
+var _dither_strength := 0.0
 
 
 func _init() -> void:
@@ -72,6 +77,7 @@ func build(count: int) -> PackedColorArray:
 	var buckets := PackedInt32Array()
 	for key in BUCKET_COUNT:
 		if _weight[key] > 0.0: buckets.append(key)
+	_lightness_only = false
 	_palette = PackedColorArray()
 	_palette_lab = PackedVector3Array()
 	_palette_bytes = PackedByteArray()
@@ -90,6 +96,60 @@ func build(count: int) -> PackedColorArray:
 	return _palette
 
 
+## Use a fixed palette (no add_frame/build needed). Sorted by lightness. With `lightness_only`,
+## pixels are matched by lightness alone, so a gray input picks the right shade of a tinted ramp.
+func set_palette(colors: PackedColorArray, lightness_only: bool = false) -> void:
+	_lightness_only = lightness_only
+	var sorted: Array[Color] = []
+	for color in colors: sorted.append(color)
+	sorted.sort_custom(func(a: Color, b: Color): return _to_oklab(a).x < _to_oklab(b).x)
+	_palette = PackedColorArray()
+	_palette_lab = PackedVector3Array()
+	_palette_bytes = PackedByteArray()
+	_lut.fill(-1)
+	for color in sorted:
+		_palette.append(color)
+		_palette_lab.append(_match_lab(color))
+		_palette_bytes.append_array(PackedByteArray([color.r8, color.g8, color.b8, 255]))
+
+
+## Ordered (Bayer) dither used by apply(). `matrix_size` 2, 4 or 8 (0 = off), `strength` 0..1.
+func set_dither(matrix_size: int, strength: float) -> void:
+	_dither_size = matrix_size
+	_dither_strength = clampf(strength, 0.0, 1.0)
+	_dither_matrix = bayer_matrix(matrix_size) if matrix_size > 0 else PackedInt32Array()
+
+
+## Bayer threshold matrix (size x size, row major, values 0..size^2-1). `size` must be a power of 2.
+static func bayer_matrix(size: int) -> PackedInt32Array:
+	var matrix := PackedInt32Array([0])
+	var n := 1
+	while n < size:
+		var next := PackedInt32Array()
+		next.resize(n * n * 4)
+		for y in n:
+			for x in n:
+				var v := matrix[y * n + x] * 4
+				next[y * 2 * n * 2 + x * 2] = v
+				next[y * 2 * n * 2 + x * 2 + 1] = v + 2
+				next[(y * 2 + 1) * n * 2 + x * 2] = v + 3
+				next[(y * 2 + 1) * n * 2 + x * 2 + 1] = v + 1
+		matrix = next
+		n *= 2
+	return matrix
+
+
+## Oklab lightness / color of an sRGB value, as used by the public color tools.
+static func to_oklab(color: Variant) -> Vector3:
+	return _to_oklab(color)
+
+
+## Distance space of a color: scaled Oklab, or lightness only.
+func _match_lab(color: Variant) -> Vector3:
+	if _lightness_only: return Vector3(_to_oklab(color).x, 0.0, 0.0)
+	return _scaled_lab(color)
+
+
 ## Map a frame to the palette: opaque pixels get the nearest palette color, everything else
 ## becomes (0,0,0,0). Returns a fully transparent image when there is no palette.
 func apply(frame: Image) -> Image:
@@ -97,9 +157,22 @@ func apply(frame: Image) -> Image:
 	var result := PackedByteArray()
 	result.resize(data.size()) # zero filled: transparent
 	if not _palette.is_empty():
+		var width := frame.get_width()
+		var dithering := _dither_size > 0 and _dither_strength > 0.0
+		var cells := float(_dither_size * _dither_size)
 		for i in range(0, data.size(), 4):
 			if data[i + 3] < ALPHA_THRESHOLD: continue
-			var key := _bucket(data[i], data[i + 1], data[i + 2])
+			var r := data[i]
+			var g := data[i + 1]
+			var b := data[i + 2]
+			if dithering:
+				var pixel := i / 4
+				var cell := _dither_matrix[(pixel / width % _dither_size) * _dither_size + pixel % width % _dither_size]
+				var offset := roundi(((cell + 0.5) / cells - 0.5) * DITHER_SPREAD * _dither_strength)
+				r = clampi(r + offset, 0, 255)
+				g = clampi(g + offset, 0, 255)
+				b = clampi(b + offset, 0, 255)
+			var key := _bucket(r, g, b)
 			var index := _lut[key]
 			if index < 0: index = _nearest(key)
 			var j := index * 4
@@ -136,7 +209,7 @@ func _bucket_color(key: int) -> Vector3:
 
 ## Nearest palette index (Oklab distance) for a bucket, cached.
 func _nearest(key: int) -> int:
-	var target := _scaled_lab(_bucket_color(key))
+	var target := _match_lab(_bucket_color(key))
 	var best := 0
 	var best_distance := INF
 	for i in _palette_lab.size():
