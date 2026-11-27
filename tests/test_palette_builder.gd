@@ -66,6 +66,10 @@ func _run() -> String:
 	if hard.get_pixel(0, 0) != Color(0, 0, 0, 0): return "alpha 127 should become (0,0,0,0)"
 	for x in [1, 2, 3]:
 		if hard.get_pixel(x, 0).a != 1.0: return "alpha >= 128 should become fully opaque (x=%d)" % x
+	# harden_alpha: alpha 127 -> 0, 128 -> 255 (used before the outline so the ring follows the hard mask).
+	var hardened := PaletteBuilder.harden_alpha(soft)
+	if hardened.get_pixel(0, 0).a != 0.0 or hardened.get_pixel(1, 0).a != 1.0 or hardened.get_pixel(2, 0).a != 1.0: return "harden_alpha threshold wrong"
+	if soft.get_pixel(0, 0).a == 0.0: return "harden_alpha must not modify its input"
 	# (e) every frame weighs the same: a rare color in a tiny frame still counts.
 	var big_blue := _img(10, blue)
 	var tiny := Image.create(10, 10, false, Image.FORMAT_RGBA8)

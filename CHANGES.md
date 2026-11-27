@@ -108,3 +108,6 @@
 
 ## Palette - Task 3
 - Verified on /ramdisk/player.glb: 16 and 8 color palettes, hard alpha, black outline in palette. `tools/export_sample.gd` takes a palette color argument.
+
+## Palette review fixes
+- Outline ring follows the hard-alpha mask (no detached ring or specks); palette work is chunked by pixel count; changing the color count reuses the histogram.

@@ -28,6 +28,17 @@ func _init() -> void:
 	_lut.fill(-1)
 
 
+## Copy of a frame with hard alpha: alpha >= 128 becomes 255, anything lower 0. Use it before
+## drawing an outline so the ring follows the same mask the palette will keep.
+static func harden_alpha(frame: Image) -> Image:
+	var copy := frame.duplicate() as Image
+	if copy.get_format() != Image.FORMAT_RGBA8: copy.convert(Image.FORMAT_RGBA8)
+	var data := copy.get_data()
+	for i in range(3, data.size(), 4):
+		data[i] = 255 if data[i] >= ALPHA_THRESHOLD else 0
+	return Image.create_from_data(copy.get_width(), copy.get_height(), false, Image.FORMAT_RGBA8, data)
+
+
 ## Add the opaque pixels (alpha >= 128) of a frame to the shared histogram. Every frame has
 ## the same total weight, whatever its size on screen. Invalidates a previous build().
 func add_frame(frame: Image) -> void:
@@ -51,7 +62,7 @@ func add_frame(frame: Image) -> void:
 	_lut.fill(-1)
 
 
-## Build the palette (median cut in Oklab). At most `count` colors, clamped to 2..256, fewer when
+## Build the palette (median cut in Oklab). At most `count` colors, clamped to 1..256, fewer when
 ## the frames hold fewer distinct color buckets; empty when nothing was added. Sorted by lightness.
 func build(count: int) -> PackedColorArray:
 	var wanted := clampi(count, MIN_COLORS, MAX_COLORS)

@@ -5,7 +5,7 @@ extends HSplitContainer
 
 const STATIC_POSE_LABEL := "(static pose)"
 const DEBOUNCE_SECONDS := 0.35
-const PALETTE_CHUNK := 4 ## Frames processed per process frame while computing the palette.
+const PALETTE_CHUNK_PIXELS := 250000 ## Pixels processed per process frame while computing the palette.
 const LEFT_MIN_WIDTH := 380.0
 const HINT_NO_MODEL := "Open a GLB in the 3D Viewer tab"
 
@@ -35,6 +35,8 @@ var _stale := true
 var _palette_strip := PaletteStrip.new()
 var _palette_frames: Array[Image] = [] ## Outlined frames mapped to the palette (valid while the palette is on).
 var _palette_generation := 0
+var _palette_builder: PaletteBuilder = null ## Histogram over _palette_source; reused when only the color count changes.
+var _palette_source: Array[Image] = [] ## Hard-alpha, outlined frames the histogram was built from.
 var _palette_busy := false
 var _fit_requested := false ## A fit measures the next rendered frames and nudges the camera.
 var _fit_passes := 0
@@ -283,6 +285,8 @@ func _clear_palette() -> void:
 	_palette_generation += 1
 	_palette_busy = false
 	_palette_frames = []
+	_palette_builder = null
+	_palette_source = []
 	palette = PackedColorArray()
 	_palette_strip.set_palette(palette)
 
@@ -303,19 +307,31 @@ func _apply_palette() -> void:
 	_palette_busy = true
 	export_button.disabled = true
 	status_label.text = "Palette: %d colors..." % int(palette_spin.value)
-	var source: Array[Image] = []
-	for frame in _frames: source.append(SpritesheetBuilder.outline(frame) if outline_check.button_pressed else frame)
-	var builder := PaletteBuilder.new()
-	for i in source.size():
-		builder.add_frame(source[i])
-		if i % PALETTE_CHUNK == PALETTE_CHUNK - 1:
-			await get_tree().process_frame
-			if gen != _palette_generation: return
+	var builder := _palette_builder
+	var source := _palette_source
+	var budget := 0
+	if builder == null: # first pass: hard alpha, outline, histogram (skipped when only the count changed)
+		builder = PaletteBuilder.new()
+		source = []
+		for frame in _frames:
+			var hard := PaletteBuilder.harden_alpha(frame)
+			var prepared := SpritesheetBuilder.outline(hard) if outline_check.button_pressed else hard
+			source.append(prepared)
+			builder.add_frame(prepared)
+			budget += frame.get_width() * frame.get_height()
+			if budget >= PALETTE_CHUNK_PIXELS:
+				budget = 0
+				await get_tree().process_frame
+				if gen != _palette_generation: return
+		_palette_builder = builder
+		_palette_source = source
 	var colors := builder.build(int(palette_spin.value))
 	var mapped: Array[Image] = []
-	for i in source.size():
-		mapped.append(builder.apply(source[i]))
-		if i % PALETTE_CHUNK == PALETTE_CHUNK - 1:
+	for frame in source:
+		mapped.append(builder.apply(frame))
+		budget += frame.get_width() * frame.get_height()
+		if budget >= PALETTE_CHUNK_PIXELS:
+			budget = 0
 			await get_tree().process_frame
 			if gen != _palette_generation: return
 	_palette_frames = mapped

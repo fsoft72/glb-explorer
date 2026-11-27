@@ -193,6 +193,47 @@ func _run() -> String:
 	await tab.wait_palette()
 	if tab.palette.is_empty(): return "new frames with the palette on should recompute it"
 	tab.palette_check.button_pressed = false
+	# Hard alpha + outline: the ring follows the thresholded figure (no gap, no specks around faint pixels).
+	var ring_frame := Image.create(8, 8, false, Image.FORMAT_RGBA8)
+	for x in 3: ring_frame.set_pixel(x, 3, Color8(200, 50, 50, 255))
+	ring_frame.set_pixel(3, 3, Color8(200, 50, 50, 60)) # faint pixel at the end of the figure
+	ring_frame.set_pixel(6, 6, Color8(200, 50, 50, 60)) # lone faint pixel
+	tab.outline_check.button_pressed = true
+	tab.palette_spin.value = 4
+	tab.palette_check.button_pressed = true
+	tab.set_frames([ring_frame] as Array[Image])
+	await tab.wait_palette()
+	if tab.sheet.get_pixel(3, 3) != Color.BLACK: return "ring must touch the figure: black expected where the faint pixel was"
+	if tab.sheet.get_pixel(4, 3).a != 0.0: return "no ring beyond a faint pixel"
+	if tab.sheet.get_pixel(6, 5).a != 0.0 or tab.sheet.get_pixel(6, 6).a != 0.0: return "a lone faint pixel must leave no specks"
+	# Spin change reuses the histogram; slow frames exercise awaiting, busy state and cancellation.
+	var builder_before = tab._palette_builder
+	tab.palette_spin.value = 6
+	await tab.wait_palette()
+	if tab._palette_builder != builder_before: return "changing the color count must reuse the histogram (no add_frame pass)"
+	tab.palette_check.button_pressed = false
+	tab.outline_check.button_pressed = false
+	var slow_frames: Array[Image] = []
+	for i in 3:
+		var g := Image.create(300, 300, false, Image.FORMAT_RGBA8)
+		for y in 300:
+			g.set_pixel(y, y, Color8(y % 256, (y * 2) % 256, i * 60, 255))
+		slow_frames.append(g)
+	tab.set_frames(slow_frames)
+	tab.palette_check.button_pressed = true
+	if not tab._palette_busy or not tab.export_button.disabled: return "Export PNG must stay disabled while the palette computes"
+	tab.palette_check.button_pressed = false
+	await tab.wait_palette()
+	if tab._palette_busy or not tab.palette.is_empty(): return "turning the palette off must cancel the computation"
+	await tab.get_tree().process_frame
+	await tab.get_tree().process_frame
+	if not tab.palette.is_empty() or tab._palette_busy: return "a cancelled computation must not apply a palette later"
+	tab.set_frames(slow_frames) # the camera signature may have invalidated the sheet while awaiting frames
+	tab.palette_check.button_pressed = true
+	await tab.wait_palette()
+	if tab.palette.is_empty() or tab.export_button.disabled: return "the slow frames should finish with a palette and Export PNG enabled"
+	tab.palette_check.button_pressed = false
+	tab.outline_check.button_pressed = false
 	# Default framing must fit the model inside the exported square even in a narrow pane.
 	if not is_equal_approx(ExportTab.fit_radius(1.5, Vector2(200, 400)), 3.0): return "narrow pane should enlarge the framed radius"
 	if not is_equal_approx(ExportTab.fit_radius(1.5, Vector2(800, 400)), 1.5): return "wide pane should keep the radius"
