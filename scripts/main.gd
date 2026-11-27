@@ -1,0 +1,120 @@
+extends Control
+## GLB Explorer main scene: builds the layout and wires panel, viewer and loader.
+
+var panel := UiPanel.new()
+var viewer := Viewer.new()
+
+var _view_modes := ViewModes.new()
+var _mode := ViewModes.Mode.TEXTURED
+var _dialog := FileDialog.new()
+
+
+func _ready() -> void:
+	var row := HBoxContainer.new()
+	row.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(row)
+	var container := SubViewportContainer.new()
+	container.stretch = true
+	container.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	container.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	var sub := SubViewport.new()
+	sub.handle_input_locally = false
+	sub.msaa_3d = Viewport.MSAA_4X
+	container.add_child(sub)
+	sub.add_child(viewer)
+	row.add_child(container)
+	row.add_child(panel)
+	_setup_dialog()
+	_connect_signals()
+	get_window().files_dropped.connect(_on_files_dropped)
+
+
+## Load a GLB file into the viewer. Errors are shown in the status label and
+## the previously loaded model is kept.
+func open_file(path: String) -> void:
+	var result := ModelLoader.load_glb(path)
+	if result.error != "":
+		panel.set_status(result.error)
+		return
+	viewer.show_model(result)
+	_view_modes.apply(viewer.pivot, _mode)
+	var names: Array = []
+	if viewer.anim_player != null:
+		for n in viewer.anim_player.get_animation_list():
+			if n != &"RESET": names.append(n)
+	panel.set_animations(names)
+	panel.set_has_skeleton(not result.skeletons.is_empty())
+	viewer.overlay.set_enabled(panel.bones_check.button_pressed)
+	panel.show_rotation(Vector3.ZERO)
+	panel.set_file_name(path.get_file())
+	panel.set_status("Loaded %s" % path.get_file())
+
+
+## Wire UI signals to the viewer and view modes.
+func _connect_signals() -> void:
+	panel.open_requested.connect(func(): _dialog.popup_centered_ratio(0.7))
+	panel.view_mode_changed.connect(_on_view_mode_changed)
+	panel.point_size_changed.connect(_on_point_size_changed)
+	panel.rotation_changed.connect(viewer.set_model_rotation)
+	panel.rotation_reset.connect(func(): viewer.set_model_rotation(Vector3.ZERO))
+	panel.bones_toggled.connect(viewer.overlay.set_enabled)
+	panel.play_requested.connect(_on_play)
+	panel.stop_requested.connect(_on_stop)
+	panel.loop_toggled.connect(_on_loop_toggled)
+	viewer.rotation_changed.connect(panel.show_rotation)
+
+
+## Create the open-file dialog.
+func _setup_dialog() -> void:
+	_dialog.file_mode = FileDialog.FILE_MODE_OPEN_FILE
+	_dialog.access = FileDialog.ACCESS_FILESYSTEM
+	_dialog.use_native_dialog = true
+	_dialog.filters = PackedStringArray(["*.glb, *.gltf ; glTF binary / text"])
+	_dialog.file_selected.connect(open_file)
+	add_child(_dialog)
+
+
+## Change the view mode and re-apply it to the current model.
+func _on_view_mode_changed(mode: int) -> void:
+	_mode = mode as ViewModes.Mode
+	_view_modes.apply(viewer.pivot, _mode)
+
+
+## Change the point size used by Points mode.
+func _on_point_size_changed(size: float) -> void:
+	_view_modes.set_point_size(size)
+
+
+## Start the selected animation.
+func _on_play(anim: StringName) -> void:
+	if viewer.anim_player == null: return
+	_apply_loop(anim, panel.loop_check.button_pressed)
+	viewer.anim_player.play(anim)
+
+
+## Stop the current animation.
+func _on_stop() -> void:
+	if viewer.anim_player == null: return
+	viewer.anim_player.stop()
+
+
+## Toggle looping for the selected animation.
+func _on_loop_toggled(on: bool) -> void:
+	if viewer.anim_player == null or panel.anim_select.selected < 0: return
+	_apply_loop(StringName(panel.anim_select.get_item_text(panel.anim_select.selected)), on)
+
+
+## Set the loop mode on the named animation.
+func _apply_loop(anim: StringName, on: bool) -> void:
+	var animation := viewer.anim_player.get_animation(anim)
+	if animation == null: return
+	animation.loop_mode = Animation.LOOP_LINEAR if on else Animation.LOOP_NONE
+
+
+## Open the first dropped GLB/GLTF file.
+func _on_files_dropped(files: PackedStringArray) -> void:
+	for f in files:
+		if f.get_extension().to_lower() in ["glb", "gltf"]:
+			open_file(f)
+			return
+	panel.set_status("Drop a .glb or .gltf file")

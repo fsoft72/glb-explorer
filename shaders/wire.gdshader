@@ -23,8 +23,11 @@ void fragment() {
 	if (!show_solid && edge < 0.05) {
 		discard;
 	}
-	vec3 base = show_solid ? solid_color.rgb : wire_color.rgb;
-	ALBEDO = mix(base, wire_color.rgb, edge);
+	// Wire-only mode draws light lines (readable on the dark background).
+	vec3 line = show_solid ? wire_color.rgb : vec3(0.85, 0.9, 1.0);
+	vec3 base = show_solid ? solid_color.rgb : line;
+	ALBEDO = mix(base, line, edge);
+	EMISSION = show_solid ? vec3(0.0) : line * edge;
 	ROUGHNESS = 0.85;
 	METALLIC = 0.0;
 }

@@ -16,3 +16,8 @@
 
 ## Task 5 - Skeleton overlay
 - `scripts/skeleton_overlay.gd`: bone lines and joint crosses drawn on top, follow animation (global poses computed from local poses).
+
+## Task 6 - UI, main scene, wiring
+- `scripts/ui_panel.gd`, `scripts/viewer.gd`, `scripts/main.gd`, `main.tscn`: open dialog + drag and drop, view modes, rotation widgets (and Alt+LMB), animation controls, bones toggle.
+- `tools/screenshot.gd`: renders the app to PNG for visual checks.
+- Wire-only mode draws light lines.
