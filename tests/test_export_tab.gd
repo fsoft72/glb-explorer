@@ -282,6 +282,11 @@ func _run() -> String:
 	tab.outline_check.button_pressed = false
 	tab.set_frames(anim_frames)
 	if tab.sprite_player.current_frame() != anim_frames[0]: return "without outline or palette the player should use the rendered images as they are"
+	# The animated preview can be resized horizontally: a draggable divider between the two previews.
+	if not tab.preview_split is HSplitContainer: return "the previews should sit in an HSplitContainer"
+	if tab.preview_split.dragger_visibility != SplitContainer.DRAGGER_VISIBLE or tab.preview_split.collapsed: return "the divider must be visible and not collapsed"
+	if tab.sprite_player.get_parent() != tab.preview_split or tab.sprite_player.custom_minimum_size.x < 200.0: return "the player needs a minimum width inside the split"
+	if tab.sprite_player.get_index() != 1: return "the player should be the right side of the split"
 	# Default framing must fit the model inside the exported square even in a narrow pane.
 	if not is_equal_approx(ExportTab.fit_radius(1.5, Vector2(200, 400)), 3.0): return "narrow pane should enlarge the framed radius"
 	if not is_equal_approx(ExportTab.fit_radius(1.5, Vector2(800, 400)), 1.5): return "wide pane should keep the radius"

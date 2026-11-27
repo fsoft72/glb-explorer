@@ -7,7 +7,9 @@ const STATIC_POSE_LABEL := "(static pose)"
 const DEBOUNCE_SECONDS := 0.35
 const PALETTE_CHUNK_PIXELS := 250000 ## Pixels processed per process frame while computing the palette.
 const LEFT_MIN_WIDTH := 380.0
-const PLAYER_MIN_WIDTH := 260.0
+const PLAYER_MIN_WIDTH := 200.0
+const PREVIEW_MIN_WIDTH := 200.0
+const PLAYER_STRETCH_RATIO := 0.4 ## Initial share of the player next to the sheet preview (1.0).
 const HINT_NO_MODEL := "Open a GLB in the 3D Viewer tab"
 
 var camera := OrbitCamera.new()
@@ -23,6 +25,7 @@ var palette_check := CheckBox.new()
 var palette_spin := SpinBox.new()
 var palette := PackedColorArray() ## Current output palette (empty when off or not computed yet).
 var sprite_player := SpritePlayer.new()
+var preview_split := HSplitContainer.new() ## Draggable divider: sheet preview | animated preview.
 var sheet: Image = null
 
 var _viewer: Viewer
@@ -87,13 +90,15 @@ func _init() -> void:
 	add_child(left)
 	var right := VBoxContainer.new()
 	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var area := HBoxContainer.new() # sheet preview + animated preview side by side
-	area.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	preview_split.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_preview.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	area.add_child(_preview)
+	_preview.custom_minimum_size.x = PREVIEW_MIN_WIDTH
+	preview_split.add_child(_preview)
 	sprite_player.custom_minimum_size.x = PLAYER_MIN_WIDTH
-	area.add_child(sprite_player)
-	right.add_child(area)
+	sprite_player.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sprite_player.size_flags_stretch_ratio = PLAYER_STRETCH_RATIO
+	preview_split.add_child(sprite_player)
+	right.add_child(preview_split)
 	right.add_child(_palette_strip)
 	status_label.text = HINT_NO_MODEL
 	right.add_child(status_label)

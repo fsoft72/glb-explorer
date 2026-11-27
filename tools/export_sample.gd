@@ -1,6 +1,6 @@
 extends SceneTree
 ## Dev tool (needs a real display): exercises the 2D Export tab end to end.
-## Usage: godot --path . -s tools/export_sample.gd -- [glb path] [zoom steps] [animation name] [orbit pixels] [palette colors]
+## Usage: godot --path . -s tools/export_sample.gd -- [glb path] [zoom steps] [animation name] [orbit pixels] [palette colors] [split offset]
 ## The export camera fits the figure automatically; the tool waits for the fit passes to settle.
 ## Writes tests/out/export_sample.png (sheet) and tests/out/export_tab.png (window screenshot).
 
@@ -23,6 +23,7 @@ func _init() -> void:
 	if args.size() > 4 and int(args[4]) > 0: # palette colors
 		tab.palette_spin.value = int(args[4])
 		tab.palette_check.button_pressed = true
+	if args.size() > 5: tab.preview_split.split_offset = int(args[5]) # divider position (negative = wider player)
 	if args.size() > 1 and float(args[1]) != 0.0: tab.camera.zoom(float(args[1])) # extra zoom steps (0.9^n distance)
 	if args.size() > 2:
 		var names: Array = tab.get_animation_names()

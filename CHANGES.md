@@ -123,3 +123,6 @@
 
 ## Animated preview review fix
 - Outlined frames are cached per frame set and `compose` no longer copies RGBA8 frames (no extra copy of all frames on every grid toggle).
+
+## Resizable previews
+- A draggable divider between the sheet preview and the animated preview (each keeps a 200 px minimum; initial split 1 : 0.4). `tools/export_sample.gd` takes a split offset argument.
