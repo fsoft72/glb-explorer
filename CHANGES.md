@@ -52,3 +52,6 @@
 - Rendering survives a new GLB (or a freed player) mid-render; renderer never stays busy.
 - Export no longer disturbs the Viewer animation (state restored); no render while the tab is hidden; tab switch re-renders only when stale.
 - A new model or camera change invalidates the old sheet immediately (Export PNG disabled until re-rendered); failed render clears the sheet.
+
+## Export options - Task 1
+- `SpritesheetBuilder`: `auto_count`, `times_for_count`, `outline`, `draw_grid`, `compose`.

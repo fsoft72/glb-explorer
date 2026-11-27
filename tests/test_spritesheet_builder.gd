@@ -31,6 +31,44 @@ func _run() -> String:
 	if sheet.get_pixel(1, 5) != Color.YELLOW: return "frame 3 should sit at column 0, row 1"
 	if sheet.get_pixel(9, 5).a != 0.0: return "empty cell should be transparent"
 	if BUILDER.build([] as Array[Image], 1) != null: return "empty input should return null"
+	if BUILDER.auto_count(2.0) != 24 or BUILDER.auto_count(0.0) != 1 or BUILDER.auto_count(1000.0) != 128: return "auto_count wrong"
+	var t10: PackedFloat32Array = BUILDER.times_for_count(2.0, 10)
+	if t10.size() != 10 or t10[9] >= 2.0 or not is_equal_approx(t10[1], 0.2): return "times_for_count(2.0, 10) wrong"
+	if BUILDER.times_for_count(0.0, 10) != PackedFloat32Array([0.0]): return "zero length should give a single time"
+	if BUILDER.times_for_count(1.0, 500).size() != 128: return "count should be capped at 128"
+	# Outline: 4-neighbour border around the figure, input untouched.
+	var dot := Image.create(5, 5, false, Image.FORMAT_RGBA8)
+	dot.set_pixel(2, 2, Color.RED)
+	var outlined: Image = BUILDER.outline(dot)
+	if outlined.get_pixel(2, 2) != Color.RED: return "outline should keep the figure"
+	for p in [Vector2i(1, 2), Vector2i(3, 2), Vector2i(2, 1), Vector2i(2, 3)]:
+		if outlined.get_pixel(p.x, p.y) != Color.BLACK: return "outline pixel %s should be opaque black" % p
+	if outlined.get_pixel(1, 1).a != 0.0: return "outline should not fill diagonals"
+	if dot.get_pixel(1, 2).a != 0.0: return "outline must not modify its input"
+	var corner := Image.create(4, 4, false, Image.FORMAT_RGBA8)
+	corner.set_pixel(0, 0, Color.RED)
+	var corner_out: Image = BUILDER.outline(corner)
+	if corner_out.get_pixel(1, 0) != Color.BLACK or corner_out.get_pixel(0, 1) != Color.BLACK: return "outline at the image corner should work"
+	# Grid: last column and row of every cell.
+	var grid_sheet := Image.create(8, 4, false, Image.FORMAT_RGBA8)
+	BUILDER.draw_grid(grid_sheet, Vector2i(4, 4))
+	for p in [Vector2i(3, 0), Vector2i(7, 3), Vector2i(3, 3), Vector2i(0, 3)]:
+		if grid_sheet.get_pixel(p.x, p.y).a <= 0.0: return "grid pixel %s expected" % p
+	if grid_sheet.get_pixel(0, 0).a != 0.0 or grid_sheet.get_pixel(1, 1).a != 0.0: return "grid should not touch cell interiors"
+	# Compose: outline per frame copy, grid on the sheet, inputs untouched.
+	var three: Array[Image] = []
+	for i in 3:
+		var f := Image.create(8, 8, false, Image.FORMAT_RGBA8)
+		f.set_pixel(3, 3, Color.RED)
+		three.append(f)
+	var both: Image = BUILDER.compose(three, true, true)
+	if both.get_size() != Vector2i(16, 16): return "compose should build a 2x2 grid of 8x8 cells"
+	if both.get_pixel(3, 4) != Color.BLACK: return "compose should outline frame 0"
+	if both.get_pixel(7, 0).a <= 0.0: return "compose should draw the grid"
+	if three[0].get_pixel(3, 4).a != 0.0: return "compose must not modify input frames"
+	var plain: Image = BUILDER.compose(three, false, false)
+	if plain.get_data() != BUILDER.build(three, 2).get_data(): return "compose without flags should equal build"
+	if BUILDER.compose([] as Array[Image], true, true) != null: return "compose of nothing should be null"
 	return ""
 
 
