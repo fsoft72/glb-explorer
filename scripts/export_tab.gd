@@ -21,7 +21,8 @@ var _preview := TextureRect.new()
 var _renderer := FrameRenderer.new()
 var _debounce := Timer.new()
 var _dialog := FileDialog.new()
-var _generation := 0
+var generation := 0 ## Incremented whenever a render starts or is invalidated.
+var _stale := true
 var _has_model := false
 var _last_signature: Array = []
 var _pending_radius := -1.0 ## Radius waiting to be framed once the pane has a real size.
@@ -37,7 +38,7 @@ func _init() -> void:
 	_view_container.add_child(_sub)
 	_view_container.add_child(FrameGuide.new())
 	left.add_child(_view_container)
-	anim_select.item_selected.connect(func(_i: int): _debounce.start())
+	anim_select.item_selected.connect(func(_i: int): _invalidate())
 	left.add_child(anim_select)
 	add_child(left)
 	var right := VBoxContainer.new()
@@ -87,7 +88,7 @@ func _process(_delta: float) -> void:
 	var signature := [camera.transform, camera.fov, _view_container.size]
 	if signature == _last_signature: return
 	_last_signature = signature
-	if _has_model: _debounce.start()
+	if _has_model: _invalidate()
 
 
 ## Radius to frame so a model of `radius` fits the exported square (side = min(w, h)) of a pane.
@@ -115,22 +116,46 @@ func render_now() -> void:
 	if not _has_model:
 		status_label.text = HINT_NO_MODEL
 		return
-	_generation += 1
-	var gen := _generation
+	if not is_visible_in_tree() or _pending_radius > 0.0: return # hidden or not framed yet: retried on show
+	generation += 1
+	var gen := generation
 	var anim := selected_animation()
 	var player := _viewer.anim_player
 	var use_anim := anim != &"" and player != null and player.has_animation(anim)
 	var times := SpritesheetBuilder.frame_times(player.get_animation(anim).length if use_anim else 0.0)
 	status_label.text = "Rendering %d frames..." % times.size()
-	var frames := await _renderer.render_frames(camera, _view_container.size, player if use_anim else null, anim, times, func(): return gen != _generation)
-	if gen != _generation: return
+	var frames := await _renderer.render_frames(camera, _view_container.size, player if use_anim else null, anim, times, func(): return gen != generation)
+	if gen != generation: return
 	if frames.is_empty():
+		sheet = null
+		_preview.texture = null
+		export_button.disabled = true
 		status_label.text = "Rendering is not available on this display"
 		return
+	_stale = false
 	sheet = SpritesheetBuilder.build(frames, SpritesheetBuilder.columns_for(frames.size()))
 	_preview.texture = ImageTexture.create_from_image(sheet)
 	export_button.disabled = false
 	status_label.text = "%d frames, sheet %dx%d px" % [frames.size(), sheet.get_width(), sheet.get_height()]
+
+
+## True when the preview no longer matches the camera, animation or model.
+func is_stale() -> bool:
+	return _stale
+
+
+## Render only when the preview is out of date (used when the tab is opened).
+func refresh_if_stale() -> void:
+	if _stale: render_now()
+
+
+## Cancel any running render, drop the sheet from export and schedule a new render.
+func _invalidate() -> void:
+	generation += 1
+	_stale = true
+	export_button.disabled = true
+	status_label.text = "Updating preview..."
+	_debounce.start()
 
 
 ## Save the current sheet as PNG. Returns ERR_UNCONFIGURED when nothing was rendered.
@@ -151,7 +176,9 @@ func _on_model_shown(result: Dictionary) -> void:
 			if n != &"RESET": anim_select.add_item(String(n))
 	if anim_select.item_count == 0: anim_select.add_item(STATIC_POSE_LABEL)
 	_has_model = true
-	_debounce.start()
+	sheet = null
+	_preview.texture = null
+	_invalidate()
 
 
 ## Write the sheet to the chosen path and report the result.

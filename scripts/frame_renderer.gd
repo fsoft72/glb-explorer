@@ -41,37 +41,70 @@ func setup(world: World3D) -> void:
 
 
 ## Render one RGBA8 image per time. The camera copies `source`; the animation
-## `anim` of `player` is sampled with seek(). Returns an empty array when
-## `is_cancelled` (Callable returning bool) becomes true.
+## `anim` of `player` is sampled with seek() and the player state (animation,
+## position, playing or not) is restored afterwards. Returns an empty array when
+## `is_cancelled` (Callable returning bool) becomes true or the player is freed.
 func render_frames(source: Camera3D, view_size: Vector2, player: AnimationPlayer, anim: StringName, times: PackedFloat32Array, is_cancelled: Callable) -> Array[Image]:
 	var out: Array[Image] = []
 	while _busy:
 		if is_cancelled.call(): return out
 		await get_tree().process_frame
 	_busy = true
+	out = await _render_locked(source, view_size, player, anim, times, is_cancelled)
+	_busy = false
+	return out
+
+
+## Wait until the offscreen viewport has been drawn.
+func _wait_for_draw() -> void:
+	await RenderingServer.frame_post_draw
+
+
+## Capture the current offscreen frame; null or empty when rendering is unavailable.
+func _grab_image() -> Image:
+	return _viewport.get_texture().get_image()
+
+
+## The render loop. Only called while `_busy` is held by render_frames().
+func _render_locked(source: Camera3D, view_size: Vector2, player: AnimationPlayer, anim: StringName, times: PackedFloat32Array, is_cancelled: Callable) -> Array[Image]:
+	var out: Array[Image] = []
 	_camera.global_transform = source.global_transform
 	_camera.near = source.near
 	_camera.far = source.far
 	_camera.fov = square_fov(source.fov, view_size)
-	var use_anim := player != null and anim != &"" and player.has_animation(anim)
+	var use_anim := is_instance_valid(player) and anim != &"" and player.has_animation(anim)
+	var saved := _save_player_state(player) if use_anim else {}
 	if use_anim:
 		player.play(anim)
 		player.pause()
 	for t in times:
-		if is_cancelled.call():
+		if is_cancelled.call() or (use_anim and not is_instance_valid(player)):
 			out.clear()
 			break
 		if use_anim: player.seek(t, true)
 		await get_tree().process_frame
 		_viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
-		await RenderingServer.frame_post_draw
-		var img := _viewport.get_texture().get_image()
+		await _wait_for_draw()
+		var img := _grab_image()
 		if img == null or img.is_empty():
 			out.clear()
 			break
 		img.convert(Image.FORMAT_RGBA8)
 		out.append(img)
-	if use_anim:
-		player.seek(0.0, true)
-	_busy = false
+	if use_anim and is_instance_valid(player): _restore_player_state(player, saved)
 	return out
+
+
+## Remember what the player was doing so a render does not disturb it.
+func _save_player_state(player: AnimationPlayer) -> Dictionary:
+	return { "anim": player.current_animation, "pos": player.current_animation_position, "playing": player.is_playing() }
+
+
+## Put the player back as it was before the render.
+func _restore_player_state(player: AnimationPlayer, saved: Dictionary) -> void:
+	if saved.anim == "":
+		player.stop()
+		return
+	player.play(saved.anim)
+	player.seek(saved.pos, true)
+	if not saved.playing: player.pause()

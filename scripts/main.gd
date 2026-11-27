@@ -48,7 +48,7 @@ func _input(event: InputEvent) -> void:
 
 ## Refresh the spritesheet preview when the 2D Export tab is opened.
 func _on_tab_changed(tab: int) -> void:
-	if tab == 1: export_tab.render_now()
+	if tab == 1: export_tab.refresh_if_stale()
 
 
 ## Load a GLB file into the viewer. Errors are shown in the status label and

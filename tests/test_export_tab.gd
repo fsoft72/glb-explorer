@@ -36,6 +36,18 @@ func _run() -> String:
 	root.push_input(home)
 	if not is_equal_approx(tab.camera.yaw, OrbitCamera.DEFAULT_YAW): return "Home should reset the export camera on tab 2"
 	if not is_equal_approx(main.viewer.camera.yaw, viewer_yaw): return "Home on tab 2 must not touch the viewer camera"
+	# A new model invalidates the old sheet immediately and is exported only once re-rendered.
+	var stale := Image.create(8, 8, false, Image.FORMAT_RGBA8)
+	tab.sheet = stale
+	tab.export_button.disabled = false
+	main.open_file("res://samples/rig.glb")
+	if tab.sheet != null or not tab.export_button.disabled: return "loading a model should drop the old sheet and disable Export PNG"
+	if not tab.is_stale(): return "tab should be stale after loading a model"
+	# While the tab is hidden nothing is rendered (the shared animation player is left alone).
+	main.tabs.current_tab = 0
+	var gen_before: int = tab.generation
+	await tab.render_now()
+	if tab.generation != gen_before: return "render_now must not start a render while the tab is hidden"
 	# Default framing must fit the model inside the exported square even in a narrow pane.
 	if not is_equal_approx(ExportTab.fit_radius(1.5, Vector2(200, 400)), 3.0): return "narrow pane should enlarge the framed radius"
 	if not is_equal_approx(ExportTab.fit_radius(1.5, Vector2(800, 400)), 1.5): return "wide pane should keep the radius"

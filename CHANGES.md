@@ -47,3 +47,8 @@
 ## 2D Export - Task 4
 - Default export camera framing fits the model inside the exported square (`ExportTab.fit_radius`).
 - `tools/export_sample.gd`: end-to-end check on a real display (sheet PNG + window screenshot).
+
+## 2D Export - review fixes
+- Rendering survives a new GLB (or a freed player) mid-render; renderer never stays busy.
+- Export no longer disturbs the Viewer animation (state restored); no render while the tab is hidden; tab switch re-renders only when stale.
+- A new model or camera change invalidates the old sheet immediately (Export PNG disabled until re-rendered); failed render clears the sheet.
