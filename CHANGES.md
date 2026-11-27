@@ -25,3 +25,6 @@
 ## Review fixes
 - Home key resets camera even when a slider has focus (`main.gd` `_input`).
 - Wire and Points meshes keep blend shapes and 8-bone-weight skinning (manual de-index path in `view_modes.gd`).
+
+## Camera mouse mapping
+- Orbit is now LMB drag, pan Shift+LMB drag (was MMB). Alt+LMB still rotates the model.

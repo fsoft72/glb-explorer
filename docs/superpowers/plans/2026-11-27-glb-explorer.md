@@ -18,7 +18,7 @@
 - Exit conditions at top of functions, one-liners when possible (`if not x: return`).
 - Text files end with an empty line.
 - View modes exactly: Textured (default), Solid, Wireframe, Solid+Wire, Points.
-- Camera: MMB orbit, Shift+MMB pan, wheel zoom, Home reset. Model rotation: sliders/fields X Y Z in degrees, plus Alt+LMB drag.
+- Camera: LMB orbit, Shift+LMB pan, wheel zoom, Home reset. Model rotation: sliders/fields X Y Z in degrees, plus Alt+LMB drag.
 - No `git push` until a remote exists. No AI attribution in commit messages. Never `--no-verify`.
 - Keep `CHANGES.md` at project root updated in every task.
 

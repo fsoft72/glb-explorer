@@ -53,7 +53,31 @@ func _run() -> String:
 	cam.reset()
 	if not cam.target.is_equal_approx(Vector3.ZERO) or not is_equal_approx(cam.distance, d0):
 		return "reset should restore the framed state"
+	# Mouse mapping: LMB orbit, Shift+LMB pan, Alt+LMB and MMB ignored.
+	cam.reset()
+	var yaw_before: float = cam.yaw
+	cam._unhandled_input(_motion(MOUSE_BUTTON_MASK_LEFT, false, false))
+	if is_equal_approx(cam.yaw, yaw_before): return "LMB drag should orbit"
+	yaw_before = cam.yaw
+	cam._unhandled_input(_motion(MOUSE_BUTTON_MASK_LEFT, false, true))
+	if not is_equal_approx(cam.yaw, yaw_before): return "Alt+LMB must not orbit the camera"
+	cam._unhandled_input(_motion(MOUSE_BUTTON_MASK_MIDDLE, false, false))
+	if not is_equal_approx(cam.yaw, yaw_before): return "MMB should no longer orbit"
+	var target_before: Vector3 = cam.target
+	cam._unhandled_input(_motion(MOUSE_BUTTON_MASK_LEFT, true, false))
+	if cam.target.is_equal_approx(target_before): return "Shift+LMB drag should pan"
+	if not is_equal_approx(cam.yaw, yaw_before): return "Shift+LMB should pan, not orbit"
 	return ""
+
+
+## Build a mouse motion event (relative 40,20) with the given button mask and modifiers.
+func _motion(mask: int, shift: bool, alt: bool) -> InputEventMouseMotion:
+	var ev := InputEventMouseMotion.new()
+	ev.relative = Vector2(40, 20)
+	ev.button_mask = mask
+	ev.shift_pressed = shift
+	ev.alt_pressed = alt
+	return ev
 
 
 func _init() -> void:

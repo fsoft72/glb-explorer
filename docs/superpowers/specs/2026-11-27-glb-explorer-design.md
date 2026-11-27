@@ -7,7 +7,7 @@ Desktop app (Godot 4.6, GDScript) to inspect GLB files: load, orbit, rotate, pla
 ## Goals
 
 - Load GLB at runtime (FileDialog + drag and drop) via `GLTFDocument.append_from_file`.
-- Blender-style camera: MMB orbit, Shift+MMB pan, wheel zoom, Home reset.
+- Blender-style camera: LMB drag orbit, Shift+LMB drag pan, wheel zoom, Home reset.
 - Rotate model on 3 axes: sliders + numeric fields in the Properties panel, Alt+LMB drag in viewport.
 - Animation dropdown + Play/Stop + Loop, shown only when the GLB has animations.
 - Skeleton overlay (bones and joints, drawn on top, follows animation), toggle checkbox.

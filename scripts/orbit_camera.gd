@@ -1,6 +1,7 @@
 class_name OrbitCamera
 extends Camera3D
-## Blender-style orbit camera: MMB orbit, Shift+MMB pan, wheel zoom, Home reset.
+## Orbit camera: LMB drag orbit, Shift+LMB drag pan, wheel zoom, Home reset.
+## Alt+LMB is left to the viewer (it rotates the model).
 
 const DEFAULT_YAW := 0.6
 const DEFAULT_PITCH := -0.45
@@ -62,7 +63,7 @@ func zoom(steps: float) -> void:
 
 ## Handle mouse and keyboard input.
 func _unhandled_input(event: InputEvent) -> void:
-	if event is InputEventMouseMotion and (event.button_mask & MOUSE_BUTTON_MASK_MIDDLE):
+	if event is InputEventMouseMotion and (event.button_mask & MOUSE_BUTTON_MASK_LEFT) and not event.alt_pressed:
 		if event.shift_pressed:
 			pan(event.relative)
 		else:
