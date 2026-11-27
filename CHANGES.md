@@ -43,3 +43,7 @@
 - `scripts/export_tab.gd`, `checker_rect.gd`, `frame_guide.gd`: "2D Export" tab (3D camera view + animation dropdown, live spritesheet preview, Export PNG).
 - `main.gd`: TabContainer with "3D Viewer" and "2D Export"; Home resets the active tab camera.
 - `FrameRenderer` serializes concurrent renders and tolerates displays without rendering.
+
+## 2D Export - Task 4
+- Default export camera framing fits the model inside the exported square (`ExportTab.fit_radius`).
+- `tools/export_sample.gd`: end-to-end check on a real display (sheet PNG + window screenshot).

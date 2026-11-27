@@ -24,6 +24,7 @@ var _dialog := FileDialog.new()
 var _generation := 0
 var _has_model := false
 var _last_signature: Array = []
+var _pending_radius := -1.0 ## Radius waiting to be framed once the pane has a real size.
 
 
 func _init() -> void:
@@ -80,10 +81,19 @@ func setup(viewer: Viewer) -> void:
 
 ## Restart the debounce timer when the camera or the left pane changed.
 func _process(_delta: float) -> void:
+	if _pending_radius > 0.0 and _view_container.size.x > 0.0 and _view_container.size.y > 0.0:
+		camera.frame(Vector3.ZERO, fit_radius(_pending_radius, _view_container.size))
+		_pending_radius = -1.0
 	var signature := [camera.transform, camera.fov, _view_container.size]
 	if signature == _last_signature: return
 	_last_signature = signature
 	if _has_model: _debounce.start()
+
+
+## Radius to frame so a model of `radius` fits the exported square (side = min(w, h)) of a pane.
+static func fit_radius(radius: float, view_size: Vector2) -> float:
+	if view_size.x <= 0.0 or view_size.y <= 0.0: return radius
+	return radius / minf(1.0, view_size.x / view_size.y)
 
 
 ## Names listed in the animation dropdown.
@@ -132,7 +142,8 @@ func save_png(path: String) -> Error:
 ## Frame the camera on the new model, refill the dropdown, schedule a render.
 func _on_model_shown(result: Dictionary) -> void:
 	var bounds: AABB = result.bounds
-	camera.frame(Vector3.ZERO, bounds.size.length() * 0.5)
+	_pending_radius = bounds.size.length() * 0.5
+	camera.frame(Vector3.ZERO, _pending_radius)
 	anim_select.clear()
 	var player: AnimationPlayer = result.anim_player
 	if player != null:
