@@ -9,3 +9,7 @@
 
 ## Task 3 - Loader
 - `scripts/model_loader.gd`: runtime GLB loading, bounds, node search, error reporting.
+
+## Task 4 - View modes
+- `scripts/view_modes.gd` + `shaders/wire.gdshader`: Textured, Solid, Wireframe, Solid+Wire (barycentric on de-indexed meshes), Points.
+- `tests/run_all.sh` runs `--import` first so class_name scripts resolve.
