@@ -48,6 +48,14 @@ func _run() -> String:
 	root.push_input(home)
 	if not is_equal_approx(viewer.camera.yaw, OrbitCamera.DEFAULT_YAW): return "Home should reset the camera while a slider has focus"
 	if slider.value < -179.0: return "Home must not move the focused slider"
+	# Grid checkbox: on by default, toggles the grid plane.
+	if not panel.grid_check.button_pressed or not viewer.grid.visible: return "grid should be visible by default"
+	panel.grid_toggled.emit(false)
+	if viewer.grid.visible: return "grid_toggled(false) should hide the grid"
+	panel.grid_toggled.emit(true)
+	if not viewer.grid.visible: return "grid_toggled(true) should show the grid"
+	panel.grid_check.button_pressed = false
+	if viewer.grid.visible: return "unchecking the grid checkbox should hide the grid"
 	return ""
 
 

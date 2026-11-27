@@ -66,6 +66,7 @@ func _connect_signals() -> void:
 	panel.rotation_changed.connect(viewer.set_model_rotation)
 	panel.rotation_reset.connect(func(): viewer.set_model_rotation(Vector3.ZERO))
 	panel.bones_toggled.connect(viewer.overlay.set_enabled)
+	panel.grid_toggled.connect(viewer.set_grid_visible)
 	panel.play_requested.connect(_on_play)
 	panel.stop_requested.connect(_on_stop)
 	panel.loop_toggled.connect(_on_loop_toggled)

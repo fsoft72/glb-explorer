@@ -12,6 +12,7 @@ const BACKGROUND_COLOR := Color(0.16, 0.17, 0.2)
 var camera := OrbitCamera.new()
 var pivot := Node3D.new()
 var overlay := SkeletonOverlay.new()
+var grid: MeshInstance3D
 var anim_player: AnimationPlayer = null
 
 
@@ -20,7 +21,8 @@ func _ready() -> void:
 	add_child(camera)
 	add_child(pivot)
 	add_child(overlay)
-	add_child(_make_grid())
+	grid = _make_grid()
+	add_child(grid)
 	var light := DirectionalLight3D.new()
 	light.rotation_degrees = Vector3(-50, 30, 0)
 	add_child(light)
@@ -49,6 +51,11 @@ func show_model(result: Dictionary) -> void:
 	anim_player = result.anim_player
 	overlay.bind(result.skeletons)
 	camera.frame(Vector3.ZERO, bounds.size.length() * 0.5)
+
+
+## Show or hide the ground grid.
+func set_grid_visible(on: bool) -> void:
+	grid.visible = on
 
 
 ## Rotate the model pivot (degrees).

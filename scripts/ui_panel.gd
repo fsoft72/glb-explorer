@@ -8,6 +8,7 @@ signal point_size_changed(size: float)
 signal rotation_changed(degrees: Vector3)
 signal rotation_reset
 signal bones_toggled(on: bool)
+signal grid_toggled(on: bool)
 signal play_requested(anim: StringName)
 signal stop_requested
 signal loop_toggled(on: bool)
@@ -21,6 +22,7 @@ var animation_section := VBoxContainer.new()
 var anim_select := OptionButton.new()
 var loop_check := CheckBox.new()
 var bones_check := CheckBox.new()
+var grid_check := CheckBox.new()
 var status_label := Label.new()
 var file_label := Label.new()
 
@@ -115,6 +117,10 @@ func _build_view(box: VBoxContainer) -> void:
 	slider.value_changed.connect(func(v: float): point_size_changed.emit(v))
 	row.add_child(slider)
 	box.add_child(row)
+	grid_check.text = "Show grid"
+	grid_check.button_pressed = true
+	grid_check.toggled.connect(func(on: bool): grid_toggled.emit(on))
+	box.add_child(grid_check)
 	box.add_child(HSeparator.new())
 
 

@@ -28,3 +28,6 @@
 
 ## Camera mouse mapping
 - Orbit is now LMB drag, pan Shift+LMB drag (was MMB). Alt+LMB still rotates the model.
+
+## Grid toggle
+- "Show grid" checkbox in the View section (default on).
