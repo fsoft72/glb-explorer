@@ -87,7 +87,14 @@ static func compose(frames: Array[Image], with_outline: bool, with_grid: bool) -
 	if frames.is_empty(): return null
 	var prepared: Array[Image] = []
 	for frame in frames:
-		prepared.append(outline(frame) if with_outline else frame.duplicate())
+		if with_outline:
+			prepared.append(outline(frame))
+		elif frame.get_format() == Image.FORMAT_RGBA8:
+			prepared.append(frame) # build() only reads it: no copy
+		else:
+			var converted := frame.duplicate() as Image
+			converted.convert(Image.FORMAT_RGBA8)
+			prepared.append(converted)
 	var sheet := build(prepared, columns_for(prepared.size()))
 	if with_grid: draw_grid(sheet, frames[0].get_size())
 	return sheet

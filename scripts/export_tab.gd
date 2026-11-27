@@ -35,6 +35,7 @@ var _dialog := FileDialog.new()
 var generation := 0 ## Incremented whenever a render starts or is invalidated.
 var _stale := true
 var _palette_strip := PaletteStrip.new()
+var _outlined_cache: Array[Image] = [] ## CPU-outlined copy of _frames, built once per set of frames.
 var _palette_frames: Array[Image] = [] ## Outlined frames mapped to the palette (valid while the palette is on).
 var _palette_generation := 0
 var _palette_builder: PaletteBuilder = null ## Histogram over _palette_source; reused when only the color count changes.
@@ -221,6 +222,7 @@ func render_now() -> void:
 ## Use rendered frames: keep them and build the sheet (with the outline and grid options).
 func set_frames(frames: Array[Image]) -> void:
 	_frames = frames
+	_outlined_cache = []
 	_stale = false
 	_clear_palette()
 	_rebuild_sheet()
@@ -230,9 +232,10 @@ func set_frames(frames: Array[Image]) -> void:
 ## Frames as exported (without grid): with the CPU outline ring when Outline is on.
 func _outlined_frames() -> Array[Image]:
 	if not outline_check.button_pressed: return _frames
-	var out: Array[Image] = []
-	for frame in _frames: out.append(SpritesheetBuilder.outline(frame))
-	return out
+	if _outlined_cache.size() != _frames.size():
+		_outlined_cache = []
+		for frame in _frames: _outlined_cache.append(SpritesheetBuilder.outline(frame))
+	return _outlined_cache
 
 
 ## fps at which `count` frames play at the real speed of the selected animation (12 for a static pose).
@@ -392,6 +395,7 @@ func _on_model_shown(result: Dictionary) -> void:
 	if anim_select.item_count == 0: anim_select.add_item(STATIC_POSE_LABEL)
 	_has_model = true
 	_frames = []
+	_outlined_cache = []
 	sprite_player.clear()
 	_reset_frame_count()
 	sheet = null

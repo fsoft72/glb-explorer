@@ -120,3 +120,6 @@
 
 ## Animated preview - Task 2
 - 2D Export tab: animated preview (Play/Pause, speed 0.1x-4x, 1.0x = real speed) beside the sheet preview; shows the exported frames (outline and palette applied, no grid). Member is `sprite_player` (a local `player` is the AnimationPlayer).
+
+## Animated preview review fix
+- Outlined frames are cached per frame set and `compose` no longer copies RGBA8 frames (no extra copy of all frames on every grid toggle).

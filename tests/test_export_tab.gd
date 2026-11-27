@@ -272,6 +272,16 @@ func _run() -> String:
 	main.open_file("res://samples/static.glb")
 	if tab.sprite_player.frame_count() != 0: return "loading a new model should clear the player"
 	main.open_file("res://samples/rig.glb")
+	# Memory: no new copies of the frames on every rebuild (grid toggles), no copies without outline.
+	tab.outline_check.button_pressed = true
+	tab.set_frames(anim_frames)
+	var shown_before: Image = tab.sprite_player.current_frame()
+	tab.grid_check.button_pressed = true
+	if tab.sprite_player.current_frame() != shown_before: return "a grid toggle must not rebuild the outlined frames"
+	tab.grid_check.button_pressed = false
+	tab.outline_check.button_pressed = false
+	tab.set_frames(anim_frames)
+	if tab.sprite_player.current_frame() != anim_frames[0]: return "without outline or palette the player should use the rendered images as they are"
 	# Default framing must fit the model inside the exported square even in a narrow pane.
 	if not is_equal_approx(ExportTab.fit_radius(1.5, Vector2(200, 400)), 3.0): return "narrow pane should enlarge the framed radius"
 	if not is_equal_approx(ExportTab.fit_radius(1.5, Vector2(800, 400)), 1.5): return "wide pane should keep the radius"

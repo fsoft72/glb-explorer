@@ -77,6 +77,13 @@ func _run() -> String:
 	if soft_out.get_pixel(3, 1).to_rgba32() != soft.get_pixel(3, 1).to_rgba32(): return "semi-transparent figure pixel must stay unchanged, got %s" % soft_out.get_pixel(3, 1)
 	if soft_out.get_pixel(2, 1) != Color(1, 0, 0, 1): return "opaque figure pixel must stay unchanged"
 	if soft_out.get_pixel(4, 1) != Color.BLACK or soft_out.get_pixel(1, 1) != Color.BLACK: return "outline expected outside the figure"
+	# compose must not convert or modify frames that are not RGBA8.
+	var rgb_frame := Image.create(4, 4, false, Image.FORMAT_RGB8)
+	rgb_frame.fill(Color.RED)
+	var rgb_list: Array[Image] = [rgb_frame]
+	var rgb_sheet: Image = BUILDER.compose(rgb_list, false, false)
+	if rgb_frame.get_format() != Image.FORMAT_RGB8: return "compose must not convert its input frames"
+	if rgb_sheet.get_format() != Image.FORMAT_RGBA8 or rgb_sheet.get_pixel(0, 0) != Color.RED: return "compose of an RGB8 frame should give an RGBA8 sheet"
 	return ""
 
 
