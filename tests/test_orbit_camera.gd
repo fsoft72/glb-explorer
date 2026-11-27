@@ -1,0 +1,66 @@
+extends SceneTree
+## Tests for OrbitCamera.
+
+const ORBIT_CAMERA := preload("res://scripts/orbit_camera.gd")
+
+
+## Run all checks; returns an error message, or "" when everything passes.
+func _run() -> String:
+	var cam = ORBIT_CAMERA.new()
+	cam.frame(Vector3.ZERO, 1.0)
+	if cam.distance <= 1.0:
+		return "frame should place camera farther than the radius"
+	var to_target: Vector3 = (Vector3.ZERO - cam.position).normalized()
+	if (-cam.basis.z).dot(to_target) < 0.999:
+		return "camera should look at target"
+	var d0: float = cam.distance
+	var yaw0: float = cam.yaw
+	cam.orbit(Vector2(100, 0))
+	if is_equal_approx(cam.yaw, yaw0):
+		return "orbit should change yaw"
+	if not is_equal_approx(cam.distance, d0):
+		return "orbit should keep distance"
+	cam.orbit(Vector2(0, 100000))
+	if absf(cam.pitch) > deg_to_rad(89.0) + 0.0001:
+		return "pitch should be clamped to 89 degrees"
+	cam.orbit(Vector2(0, -200000))
+	if absf(cam.pitch) > deg_to_rad(89.0) + 0.0001:
+		return "pitch should be clamped to 89 degrees (other side)"
+	cam.reset()
+	cam.zoom(1.0)
+	if cam.distance >= d0:
+		return "zoom(1) should shrink distance"
+	cam.zoom(-1000.0)
+	if cam.distance > 1.0 * 50.0 + 0.0001:
+		return "zoom out should be clamped to radius*50"
+	cam.zoom(1000.0)
+	if cam.distance < 1.0 * 0.05 - 0.0001:
+		return "zoom in should be clamped to radius*0.05"
+	cam.reset()
+	var t0: Vector3 = cam.target
+	cam.pan(Vector2(50, 30))
+	var moved: Vector3 = cam.target - t0
+	if moved.length() < 0.0001:
+		return "pan should move target"
+	if absf(moved.normalized().dot(-cam.basis.z)) > 0.001:
+		return "pan should move perpendicular to view direction"
+	var cam0 = ORBIT_CAMERA.new()
+	cam0.frame(Vector3.ZERO, 0.0)
+	if is_nan(cam0.distance) or is_inf(cam0.distance) or cam0.distance <= 0.0:
+		return "frame with zero radius should produce a valid distance"
+	cam.orbit(Vector2(300, 40))
+	cam.pan(Vector2(10, 10))
+	cam.reset()
+	if not cam.target.is_equal_approx(Vector3.ZERO) or not is_equal_approx(cam.distance, d0):
+		return "reset should restore the framed state"
+	return ""
+
+
+func _init() -> void:
+	var err := _run()
+	if err != "":
+		push_error("TEST FAILED: " + err)
+		quit(1)
+		return
+	print("test_orbit_camera OK")
+	quit(0)

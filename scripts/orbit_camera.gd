@@ -1,0 +1,82 @@
+class_name OrbitCamera
+extends Camera3D
+## Blender-style orbit camera: MMB orbit, Shift+MMB pan, wheel zoom, Home reset.
+
+const DEFAULT_YAW := 0.6
+const DEFAULT_PITCH := -0.45
+const MAX_PITCH := deg_to_rad(89.0)
+const ORBIT_SPEED := 0.006
+const PAN_SPEED := 0.0016
+const ZOOM_FACTOR := 0.9
+const MIN_DISTANCE_RATIO := 0.05
+const MAX_DISTANCE_RATIO := 50.0
+
+var target := Vector3.ZERO
+var distance := 5.0
+var yaw := DEFAULT_YAW
+var pitch := DEFAULT_PITCH
+
+var _frame_center := Vector3.ZERO
+var _frame_radius := 1.0
+var _frame_distance := 5.0
+
+
+## Frame a sphere (center, radius) so it fits the view; remembers it for reset().
+func frame(center: Vector3, radius: float) -> void:
+	_frame_radius = radius if radius > 0.0 else 1.0
+	_frame_center = center
+	_frame_distance = _frame_radius / sin(deg_to_rad(fov) * 0.5) * 1.1
+	near = _frame_radius * 0.01
+	far = _frame_radius * 500.0
+	reset()
+
+
+## Restore the last framed state and default viewing angles.
+func reset() -> void:
+	target = _frame_center
+	distance = _frame_distance
+	yaw = DEFAULT_YAW
+	pitch = DEFAULT_PITCH
+	_update_transform()
+
+
+## Orbit around the target by a mouse delta in pixels.
+func orbit(delta_pixels: Vector2) -> void:
+	yaw -= delta_pixels.x * ORBIT_SPEED
+	pitch = clampf(pitch - delta_pixels.y * ORBIT_SPEED, -MAX_PITCH, MAX_PITCH)
+	_update_transform()
+
+
+## Pan the target in the view plane by a mouse delta in pixels.
+func pan(delta_pixels: Vector2) -> void:
+	var scale := distance * PAN_SPEED
+	target += (-basis.x * delta_pixels.x + basis.y * delta_pixels.y) * scale
+	_update_transform()
+
+
+## Zoom by wheel steps (positive = closer); distance is clamped.
+func zoom(steps: float) -> void:
+	distance = clampf(distance * pow(ZOOM_FACTOR, steps), _frame_radius * MIN_DISTANCE_RATIO, _frame_radius * MAX_DISTANCE_RATIO)
+	_update_transform()
+
+
+## Handle mouse and keyboard input.
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventMouseMotion and (event.button_mask & MOUSE_BUTTON_MASK_MIDDLE):
+		if event.shift_pressed:
+			pan(event.relative)
+		else:
+			orbit(event.relative)
+	elif event is InputEventMouseButton and event.pressed:
+		if event.button_index == MOUSE_BUTTON_WHEEL_UP:
+			zoom(1.0)
+		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+			zoom(-1.0)
+	elif event is InputEventKey and event.pressed and event.keycode == KEY_HOME:
+		reset()
+
+
+## Recompute the camera transform from target, yaw, pitch and distance.
+func _update_transform() -> void:
+	basis = Basis.from_euler(Vector3(pitch, yaw, 0.0))
+	position = target + basis.z * distance
