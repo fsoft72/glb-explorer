@@ -63,7 +63,8 @@ static func outline(frame: Image, color: Color = Color.BLACK) -> Image:
 	var out := Image.create(rect.size.x, rect.size.y, false, Image.FORMAT_RGBA8)
 	for offset in OUTLINE_OFFSETS:
 		out.blit_rect_mask(base, src, rect, offset)
-	out.blend_rect(src, rect, Vector2i.ZERO)
+	# Figure pixels are copied as they are (not blended over the border), so soft edges stay soft.
+	out.blit_rect_mask(src, src, rect, Vector2i.ZERO)
 	return out
 
 

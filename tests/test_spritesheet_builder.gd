@@ -69,6 +69,14 @@ func _run() -> String:
 	var plain: Image = BUILDER.compose(three, false, false)
 	if plain.get_data() != BUILDER.build(three, 2).get_data(): return "compose without flags should equal build"
 	if BUILDER.compose([] as Array[Image], true, true) != null: return "compose of nothing should be null"
+	# Outline must not alter semi-transparent figure pixels (it only adds pixels outside the figure).
+	var soft := Image.create(6, 3, false, Image.FORMAT_RGBA8)
+	soft.set_pixel(2, 1, Color(1, 0, 0, 1))
+	soft.set_pixel(3, 1, Color(1, 0, 0, 0.5))
+	var soft_out: Image = BUILDER.outline(soft)
+	if soft_out.get_pixel(3, 1).to_rgba32() != soft.get_pixel(3, 1).to_rgba32(): return "semi-transparent figure pixel must stay unchanged, got %s" % soft_out.get_pixel(3, 1)
+	if soft_out.get_pixel(2, 1) != Color(1, 0, 0, 1): return "opaque figure pixel must stay unchanged"
+	if soft_out.get_pixel(4, 1) != Color.BLACK or soft_out.get_pixel(1, 1) != Color.BLACK: return "outline expected outside the figure"
 	return ""
 
 

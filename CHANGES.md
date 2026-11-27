@@ -64,3 +64,7 @@
 
 ## Export options - Task 4
 - Verified on a real display: 12 frames at 64 px gives a 256x192 RGBA sheet with outline and grid.
+
+## Export options - review fixes
+- Outline no longer darkens or opacifies semi-transparent figure pixels (figure pixels are copied unchanged).
+- Clicking the preview takes focus, so a typed frame count/size is committed.

@@ -25,6 +25,7 @@ func _run() -> String:
 	if not is_equal_approx(view.zoom, kept_zoom): return "same-size texture should keep the zoom"
 	view.set_texture(ImageTexture.create_from_image(Image.create(32, 32, false, Image.FORMAT_RGBA8)))
 	if not is_equal_approx(view.zoom, 6.25): return "new texture size should refit (200/32 = 6.25), got %f" % view.zoom
+	if view.focus_mode != Control.FOCUS_CLICK: return "clicking the preview should take focus (commits a typed spin value)"
 	view.set_texture(null)
 	view.fit()
 	view.zoom_at(2.0, point)

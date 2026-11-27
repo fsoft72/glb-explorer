@@ -17,6 +17,7 @@ var _fitted := true
 func _init() -> void:
 	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	clip_contents = true
+	focus_mode = Control.FOCUS_CLICK # clicking the preview commits a value typed in a SpinBox
 
 
 ## Show a texture. Refits when its size changes, otherwise keeps zoom and offset.
