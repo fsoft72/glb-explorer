@@ -13,3 +13,6 @@
 ## Task 4 - View modes
 - `scripts/view_modes.gd` + `shaders/wire.gdshader`: Textured, Solid, Wireframe, Solid+Wire (barycentric on de-indexed meshes), Points.
 - `tests/run_all.sh` runs `--import` first so class_name scripts resolve.
+
+## Task 5 - Skeleton overlay
+- `scripts/skeleton_overlay.gd`: bone lines and joint crosses drawn on top, follow animation (global poses computed from local poses).
