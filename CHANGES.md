@@ -114,3 +114,6 @@
 
 ## Palette algorithm change
 - Replaced the frequency-driven median cut with a diverse selection (farthest point with damped weights, chroma x3 in Oklab): skin, backpack and shirt now get their own colors instead of shades of the jacket gradient. New test with a big gradient plus 1% patches. `tools/palette_compare.gd` shows the result on a raw sheet.
+
+## Animated preview - Task 1
+- `scripts/sprite_player.gd`: loops frames with Play/Pause and speed slider (0.1x-4x, 1.0x = real animation speed).
