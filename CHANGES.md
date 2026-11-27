@@ -105,3 +105,6 @@
 
 ## Palette - Task 2
 - `ExportTab`: "Limit palette (hard alpha)" checkbox + "Palette colors" (2-256); one palette over all frames (equal frame weight), computed in chunks, swatch strip under the preview (`scripts/palette_strip.gd`); grid stays unquantized.
+
+## Palette - Task 3
+- Verified on /ramdisk/player.glb: 16 and 8 color palettes, hard alpha, black outline in palette. `tools/export_sample.gd` takes a palette color argument.

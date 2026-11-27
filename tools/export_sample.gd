@@ -1,6 +1,6 @@
 extends SceneTree
 ## Dev tool (needs a real display): exercises the 2D Export tab end to end.
-## Usage: godot --path . -s tools/export_sample.gd -- [glb path] [zoom steps] [animation name] [orbit pixels]
+## Usage: godot --path . -s tools/export_sample.gd -- [glb path] [zoom steps] [animation name] [orbit pixels] [palette colors]
 ## The export camera fits the figure automatically; the tool waits for the fit passes to settle.
 ## Writes tests/out/export_sample.png (sheet) and tests/out/export_tab.png (window screenshot).
 
@@ -20,6 +20,9 @@ func _init() -> void:
 	if args.size() > 3:
 		tab.camera.orbit(Vector2(float(args[3]), 0.0)) # user rotation to keep through the fit
 		orbit_before = tab.camera.yaw
+	if args.size() > 4 and int(args[4]) > 0: # palette colors
+		tab.palette_spin.value = int(args[4])
+		tab.palette_check.button_pressed = true
 	if args.size() > 1 and float(args[1]) != 0.0: tab.camera.zoom(float(args[1])) # extra zoom steps (0.9^n distance)
 	if args.size() > 2:
 		var names: Array = tab.get_animation_names()
@@ -37,10 +40,12 @@ func _init() -> void:
 		waited += 1
 	# The camera is re-framed once the pane has a size, which schedules one more render: let it settle.
 	for i in 90: await process_frame
-	while (main.export_tab.status_label.text.begins_with("Rendering") or main.export_tab.status_label.text.begins_with("Updating") or main.export_tab._fit_requested) and waited < 3000:
+	while (main.export_tab.status_label.text.begins_with("Rendering") or main.export_tab.status_label.text.begins_with("Updating") or main.export_tab._fit_requested or main.export_tab._palette_busy) and waited < 3000:
 		await process_frame
 		waited += 1
+	await main.export_tab.wait_palette()
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path("res://tests/out"))
+	print("palette_colors=", main.export_tab.palette.size())
 	print("yaw_before=", orbit_before, " yaw_after=", tab.camera.yaw)
 	print("fit_requested=", tab._fit_requested, " passes=", tab._fit_passes, " distance=", tab.camera.distance)
 	print("save=", main.export_tab.save_png("res://tests/out/export_sample.png"), " status=", main.export_tab.status_label.text)
