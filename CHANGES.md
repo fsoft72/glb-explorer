@@ -58,3 +58,6 @@
 
 ## Export options - Task 2
 - `scripts/zoom_view.gd`: preview with wheel zoom around the cursor (0.25x-16x), left-drag pan, double click fit.
+
+## Export options - Task 3
+- 2D Export options: frame count, frame size (16-512 px), outline and grid-lines checkboxes (post-processing, no re-render). `FrameRenderer.set_frame_size`.

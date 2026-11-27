@@ -5,6 +5,8 @@ extends Node
 ## on visual layer 2 and are culled here (cull mask = layer 1 only).
 
 const FRAME_SIZE := 128
+const MIN_FRAME_SIZE := 16
+const MAX_FRAME_SIZE := 512
 const MODEL_LAYER_MASK := 1
 const AMBIENT_COLOR := Color(0.7, 0.7, 0.75)
 const AMBIENT_ENERGY := 0.6
@@ -12,6 +14,7 @@ const AMBIENT_ENERGY := 0.6
 var _viewport := SubViewport.new()
 var _camera := Camera3D.new()
 var _busy := false
+var _frame_size := FRAME_SIZE
 
 
 ## Vertical FOV (degrees) of the square render so it covers the centered square
@@ -20,6 +23,11 @@ static func square_fov(fov_deg: float, view_size: Vector2) -> float:
 	if view_size.x <= 0.0 or view_size.y <= 0.0: return fov_deg
 	var ratio := minf(1.0, view_size.x / view_size.y)
 	return rad_to_deg(2.0 * atan(tan(deg_to_rad(fov_deg) * 0.5) * ratio))
+
+
+## Set the side (px) of the rendered square frames; applied at the start of the next render.
+func set_frame_size(size: int) -> void:
+	_frame_size = clampi(size, MIN_FRAME_SIZE, MAX_FRAME_SIZE)
 
 
 ## Create the offscreen viewport and camera, rendering the given world.
@@ -68,6 +76,7 @@ func _grab_image() -> Image:
 ## The render loop. Only called while `_busy` is held by render_frames().
 func _render_locked(source: Camera3D, view_size: Vector2, player: AnimationPlayer, anim: StringName, times: PackedFloat32Array, is_cancelled: Callable) -> Array[Image]:
 	var out: Array[Image] = []
+	_viewport.size = Vector2i(_frame_size, _frame_size)
 	_camera.global_transform = source.global_transform
 	_camera.near = source.near
 	_camera.far = source.far

@@ -10,6 +10,11 @@ func _init() -> void:
 	await process_frame
 	main.open_file("res://samples/rig.glb")
 	main.tabs.current_tab = 1
+	var tab = main.export_tab
+	tab.frames_spin.value = 12
+	tab.size_spin.value = 64
+	tab.outline_check.button_pressed = true
+	tab.grid_check.button_pressed = true
 	await process_frame
 	# Renders are debounced and may be superseded: wait until a sheet exists and the status settled.
 	var waited := 0

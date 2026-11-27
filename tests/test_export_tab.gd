@@ -48,6 +48,38 @@ func _run() -> String:
 	var gen_before: int = tab.generation
 	await tab.render_now()
 	if tab.generation != gen_before: return "render_now must not start a render while the tab is hidden"
+	# Options: frame count, frame size, outline, grid.
+	main.open_file("res://samples/rig.glb")
+	if tab.frames_spin.value != 24 or tab.size_spin.value != 128: return "defaults should be 24 frames and 128 px"
+	if tab.outline_check.button_pressed or tab.grid_check.button_pressed: return "outline and grid should be off by default"
+	if tab.size_spin.min_value != 16 or tab.size_spin.max_value != 512: return "frame size range should be 16..512"
+	var gen_opts: int = tab.generation
+	tab.frames_spin.value = 10
+	if tab.current_times().size() != 10: return "current_times should follow the frames spin"
+	if tab.generation == gen_opts: return "changing the frame count should invalidate the render"
+	tab.anim_select.item_selected.emit(0)
+	if tab.frames_spin.value != 24: return "changing the animation should reset the frame count to automatic"
+	gen_opts = tab.generation
+	tab.size_spin.value = 64
+	if tab.generation == gen_opts: return "changing the frame size should invalidate the render"
+	main.open_file("res://samples/static.glb")
+	if tab.frames_spin.value != 1 or tab.frames_spin.editable: return "static pose should fix frames at 1 and lock the spin"
+	main.open_file("res://samples/rig.glb")
+	if not tab.frames_spin.editable: return "frames spin should unlock for an animated model"
+	var f0 := Image.create(8, 8, false, Image.FORMAT_RGBA8)
+	f0.set_pixel(3, 3, Color.RED)
+	var f1 := f0.duplicate()
+	tab.set_frames([f0, f1] as Array[Image])
+	if tab.sheet == null: return "set_frames should build a sheet"
+	var gen_toggle: int = tab.generation
+	var plain_data: PackedByteArray = tab.sheet.get_data()
+	tab.outline_check.button_pressed = true
+	if tab.generation != gen_toggle: return "toggling outline must not re-render"
+	if tab.export_button.disabled: return "Export PNG should stay enabled after toggling outline"
+	if tab.sheet.get_data() == plain_data: return "outline should change the sheet"
+	if tab.sheet.get_pixel(3, 4) != Color.BLACK: return "outline pixel expected below the figure"
+	tab.grid_check.button_pressed = true
+	if tab.sheet.get_pixel(7, 0).a <= 0.0: return "grid line expected on the sheet"
 	# Default framing must fit the model inside the exported square even in a narrow pane.
 	if not is_equal_approx(ExportTab.fit_radius(1.5, Vector2(200, 400)), 3.0): return "narrow pane should enlarge the framed radius"
 	if not is_equal_approx(ExportTab.fit_radius(1.5, Vector2(800, 400)), 1.5): return "wide pane should keep the radius"

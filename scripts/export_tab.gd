@@ -12,6 +12,10 @@ var camera := OrbitCamera.new()
 var anim_select := OptionButton.new()
 var export_button := Button.new()
 var status_label := Label.new()
+var frames_spin := SpinBox.new()
+var size_spin := SpinBox.new()
+var outline_check := CheckBox.new()
+var grid_check := CheckBox.new()
 var sheet: Image = null
 
 var _viewer: Viewer
@@ -23,6 +27,7 @@ var _debounce := Timer.new()
 var _dialog := FileDialog.new()
 var generation := 0 ## Incremented whenever a render starts or is invalidated.
 var _stale := true
+var _frames: Array[Image] = [] ## Raw rendered frames (before outline and grid).
 var _has_model := false
 var _last_signature: Array = []
 var _pending_radius := -1.0 ## Radius waiting to be framed once the pane has a real size.
@@ -38,8 +43,20 @@ func _init() -> void:
 	_view_container.add_child(_sub)
 	_view_container.add_child(FrameGuide.new())
 	left.add_child(_view_container)
-	anim_select.item_selected.connect(func(_i: int): _invalidate())
+	anim_select.item_selected.connect(func(_i: int):
+		_reset_frame_count()
+		_invalidate())
 	left.add_child(anim_select)
+	_add_option_row(left, "Frames", frames_spin, 1, SpritesheetBuilder.MAX_FRAMES, 24)
+	_add_option_row(left, "Frame size (px)", size_spin, FrameRenderer.MIN_FRAME_SIZE, FrameRenderer.MAX_FRAME_SIZE, FrameRenderer.FRAME_SIZE)
+	frames_spin.value_changed.connect(func(_v: float): _invalidate())
+	size_spin.value_changed.connect(func(_v: float): _invalidate())
+	outline_check.text = "Outline"
+	outline_check.toggled.connect(func(_on: bool): _rebuild_sheet())
+	left.add_child(outline_check)
+	grid_check.text = "Grid lines"
+	grid_check.toggled.connect(func(_on: bool): _rebuild_sheet())
+	left.add_child(grid_check)
 	add_child(left)
 	var right := VBoxContainer.new()
 	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -63,6 +80,22 @@ func _init() -> void:
 	_dialog.current_file = "spritesheet.png"
 	_dialog.file_selected.connect(_on_export_path_selected)
 	add_child(_dialog)
+
+
+## Add a labeled SpinBox row to a container.
+func _add_option_row(parent: Container, label_text: String, spin: SpinBox, min_value: int, max_value: int, value: int) -> void:
+	var row := HBoxContainer.new()
+	var label := Label.new()
+	label.text = label_text
+	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(label)
+	spin.min_value = min_value
+	spin.max_value = max_value
+	spin.step = 1
+	spin.rounded = true
+	spin.value = value
+	row.add_child(spin)
+	parent.add_child(row)
 
 
 ## Connect to the viewer (must already be inside the scene tree).
@@ -105,6 +138,26 @@ func selected_animation() -> StringName:
 	return &"" if text == STATIC_POSE_LABEL else StringName(text)
 
 
+## Length (seconds) of the selected animation, 0 for a static pose.
+func _animation_length() -> float:
+	var anim := selected_animation()
+	var player := _viewer.anim_player if _viewer != null else null
+	if anim == &"" or player == null or not player.has_animation(anim): return 0.0
+	return player.get_animation(anim).length
+
+
+## Set the frame count to the automatic value of the selected animation (locked for a static pose).
+func _reset_frame_count() -> void:
+	var length := _animation_length()
+	frames_spin.set_value_no_signal(SpritesheetBuilder.auto_count(length))
+	frames_spin.editable = length > 0.0
+
+
+## Sample times for the current animation and frame count option.
+func current_times() -> PackedFloat32Array:
+	return SpritesheetBuilder.times_for_count(_animation_length(), int(frames_spin.value))
+
+
 ## Render all frames now and refresh the preview. A newer call cancels an older one.
 func render_now() -> void:
 	if not _has_model:
@@ -116,7 +169,8 @@ func render_now() -> void:
 	var anim := selected_animation()
 	var player := _viewer.anim_player
 	var use_anim := anim != &"" and player != null and player.has_animation(anim)
-	var times := SpritesheetBuilder.frame_times(player.get_animation(anim).length if use_anim else 0.0)
+	var times := current_times()
+	_renderer.set_frame_size(int(size_spin.value))
 	status_label.text = "Rendering %d frames..." % times.size()
 	var frames := await _renderer.render_frames(camera, _view_container.size, player if use_anim else null, anim, times, func(): return gen != generation)
 	if gen != generation: return
@@ -126,11 +180,23 @@ func render_now() -> void:
 		export_button.disabled = true
 		status_label.text = "Rendering is not available on this display"
 		return
+	set_frames(frames)
+
+
+## Use rendered frames: keep them and build the sheet (with the outline and grid options).
+func set_frames(frames: Array[Image]) -> void:
+	_frames = frames
 	_stale = false
-	sheet = SpritesheetBuilder.build(frames, SpritesheetBuilder.columns_for(frames.size()))
+	_rebuild_sheet()
+
+
+## Rebuild the sheet from the kept frames (no re-render). Ignored while the preview is stale.
+func _rebuild_sheet() -> void:
+	if _stale or _frames.is_empty(): return
+	sheet = SpritesheetBuilder.compose(_frames, outline_check.button_pressed, grid_check.button_pressed)
 	_preview.set_texture(ImageTexture.create_from_image(sheet))
 	export_button.disabled = false
-	status_label.text = "%d frames, sheet %dx%d px" % [frames.size(), sheet.get_width(), sheet.get_height()]
+	status_label.text = "%d frames, sheet %dx%d px" % [_frames.size(), sheet.get_width(), sheet.get_height()]
 
 
 ## True when the preview no longer matches the camera, animation or model.
@@ -170,6 +236,8 @@ func _on_model_shown(result: Dictionary) -> void:
 			if n != &"RESET": anim_select.add_item(String(n))
 	if anim_select.item_count == 0: anim_select.add_item(STATIC_POSE_LABEL)
 	_has_model = true
+	_frames = []
+	_reset_frame_count()
 	sheet = null
 	_preview.set_texture(null)
 	_invalidate()
