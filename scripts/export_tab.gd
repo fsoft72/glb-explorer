@@ -7,6 +7,7 @@ const STATIC_POSE_LABEL := "(static pose)"
 const DEBOUNCE_SECONDS := 0.35
 const PALETTE_CHUNK_PIXELS := 250000 ## Pixels processed per process frame while computing the palette.
 const LEFT_MIN_WIDTH := 380.0
+const PLAYER_MIN_WIDTH := 260.0
 const HINT_NO_MODEL := "Open a GLB in the 3D Viewer tab"
 
 var camera := OrbitCamera.new()
@@ -21,6 +22,7 @@ var grid_check := CheckBox.new()
 var palette_check := CheckBox.new()
 var palette_spin := SpinBox.new()
 var palette := PackedColorArray() ## Current output palette (empty when off or not computed yet).
+var sprite_player := SpritePlayer.new()
 var sheet: Image = null
 
 var _viewer: Viewer
@@ -84,8 +86,13 @@ func _init() -> void:
 	add_child(left)
 	var right := VBoxContainer.new()
 	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_preview.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	right.add_child(_preview)
+	var area := HBoxContainer.new() # sheet preview + animated preview side by side
+	area.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_preview.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	area.add_child(_preview)
+	sprite_player.custom_minimum_size.x = PLAYER_MIN_WIDTH
+	area.add_child(sprite_player)
+	right.add_child(area)
 	right.add_child(_palette_strip)
 	status_label.text = HINT_NO_MODEL
 	right.add_child(status_label)
@@ -220,12 +227,27 @@ func set_frames(frames: Array[Image]) -> void:
 	if palette_check.button_pressed: _apply_palette()
 
 
+## Frames as exported (without grid): with the CPU outline ring when Outline is on.
+func _outlined_frames() -> Array[Image]:
+	if not outline_check.button_pressed: return _frames
+	var out: Array[Image] = []
+	for frame in _frames: out.append(SpritesheetBuilder.outline(frame))
+	return out
+
+
+## fps at which `count` frames play at the real speed of the selected animation (12 for a static pose).
+func _base_fps(count: int) -> float:
+	var length := _animation_length()
+	return count / length if length > 0.0 else SpritesheetBuilder.FPS
+
+
 ## Rebuild the sheet from the kept frames (no re-render). Ignored while the preview is stale.
 func _rebuild_sheet() -> void:
 	if _stale or _frames.is_empty(): return
 	var use_palette := palette_check.button_pressed and not _palette_frames.is_empty()
-	var source := _palette_frames if use_palette else _frames
-	sheet = SpritesheetBuilder.compose(source, outline_check.button_pressed and not use_palette, grid_check.button_pressed)
+	var shown: Array[Image] = _palette_frames if use_palette else _outlined_frames()
+	sheet = SpritesheetBuilder.compose(shown, false, grid_check.button_pressed)
+	sprite_player.set_frames(shown, _base_fps(shown.size()))
 	_preview.set_texture(ImageTexture.create_from_image(sheet))
 	export_button.disabled = _palette_busy
 	status_label.text = "%d frames, sheet %dx%d px" % [_frames.size(), sheet.get_width(), sheet.get_height()]
@@ -370,6 +392,7 @@ func _on_model_shown(result: Dictionary) -> void:
 	if anim_select.item_count == 0: anim_select.add_item(STATIC_POSE_LABEL)
 	_has_model = true
 	_frames = []
+	sprite_player.clear()
 	_reset_frame_count()
 	sheet = null
 	_preview.set_texture(null)

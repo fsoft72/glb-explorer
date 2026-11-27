@@ -117,3 +117,6 @@
 
 ## Animated preview - Task 1
 - `scripts/sprite_player.gd`: loops frames with Play/Pause and speed slider (0.1x-4x, 1.0x = real animation speed).
+
+## Animated preview - Task 2
+- 2D Export tab: animated preview (Play/Pause, speed 0.1x-4x, 1.0x = real speed) beside the sheet preview; shows the exported frames (outline and palette applied, no grid). Member is `sprite_player` (a local `player` is the AnimationPlayer).

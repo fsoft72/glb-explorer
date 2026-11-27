@@ -234,6 +234,44 @@ func _run() -> String:
 	if tab.palette.is_empty() or tab.export_button.disabled: return "the slow frames should finish with a palette and Export PNG enabled"
 	tab.palette_check.button_pressed = false
 	tab.outline_check.button_pressed = false
+	# Animated preview: the player shows exactly the frames that go into the sheet.
+	tab.palette_check.button_pressed = false
+	tab.outline_check.button_pressed = false
+	tab.grid_check.button_pressed = false
+	var anim_frames: Array[Image] = []
+	for i in 3:
+		var af := Image.create(8, 8, false, Image.FORMAT_RGBA8)
+		af.set_pixel(3, 3, Color8(200 - i * 40, 60, 60 + i * 50))
+		anim_frames.append(af)
+	tab.set_frames(anim_frames)
+	if tab.sprite_player.frame_count() != 3: return "the player should receive the 3 rendered frames"
+	if tab.sheet.get_region(Rect2i(0, 0, 8, 8)).get_data() != tab.sprite_player.current_frame().get_data(): return "the player shows the same pixels as the sheet cell"
+	tab.outline_check.button_pressed = true
+	tab.set_frames(anim_frames)
+	if tab.sprite_player.current_frame().get_pixel(3, 4) != Color.BLACK: return "the player shows the outline ring when Outline is on"
+	var fps: float = tab.sprite_player._base_fps
+	tab.sprite_player.step(2.2 / fps)
+	if tab.sprite_player.current_index != 2: return "test setup: expected frame 2"
+	tab.grid_check.button_pressed = true
+	if tab.sprite_player.current_index != 2: return "toggling the grid must not restart the animation"
+	if tab.sprite_player.current_frame().get_pixel(7, 0).a != 0.0: return "the player never shows the grid lines"
+	tab.grid_check.button_pressed = false
+	tab.outline_check.button_pressed = false
+	tab.palette_spin.value = 2
+	tab.palette_check.button_pressed = true
+	tab.set_frames(anim_frames)
+	await tab.wait_palette()
+	var allowed_colors := {}
+	for c in tab.palette: allowed_colors[c.to_rgba32()] = true
+	var shown: Image = tab.sprite_player.current_frame()
+	for y in 8:
+		for x in 8:
+			var px: Color = shown.get_pixel(x, y)
+			if px.a != 0.0 and not allowed_colors.has(px.to_rgba32()): return "the player must show palette colors only"
+	tab.palette_check.button_pressed = false
+	main.open_file("res://samples/static.glb")
+	if tab.sprite_player.frame_count() != 0: return "loading a new model should clear the player"
+	main.open_file("res://samples/rig.glb")
 	# Default framing must fit the model inside the exported square even in a narrow pane.
 	if not is_equal_approx(ExportTab.fit_radius(1.5, Vector2(200, 400)), 3.0): return "narrow pane should enlarge the framed radius"
 	if not is_equal_approx(ExportTab.fit_radius(1.5, Vector2(800, 400)), 1.5): return "wide pane should keep the radius"
