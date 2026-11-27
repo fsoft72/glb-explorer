@@ -132,3 +132,6 @@
 - `PaletteBuilder`: `set_palette` (fixed palette, optional lightness-only matching), `set_dither` (ordered Bayer 2/4/8, stable between frames), public `to_oklab` and `bayer_matrix`.
 - 2D Export tab: "Style" dropdown and "Dither strength" slider; a style forces the palette on and locks its controls, None restores them.
 - Atari 2600 palette is an approximation (16 hues x 8 lightness steps in Oklab), no per scanline limits.
+
+## Linux export
+- `export_presets.cfg` Linux x86_64 preset (embedded PCK, samples/tests/tools/docs excluded). Build: `godot --headless --path . --export-release Linux` -> `build/glb-explorer.x86_64` (ignored by git).
