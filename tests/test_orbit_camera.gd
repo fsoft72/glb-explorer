@@ -53,6 +53,18 @@ func _run() -> String:
 	cam.reset()
 	if not cam.target.is_equal_approx(Vector3.ZERO) or not is_equal_approx(cam.distance, d0):
 		return "reset should restore the framed state"
+	# refocus sets the state that reset() restores.
+	var refocus_cam = ORBIT_CAMERA.new()
+	refocus_cam.frame(Vector3.ZERO, 1.0)
+	refocus_cam.refocus(Vector3(1, 2, 3), 4.0)
+	if not refocus_cam.target.is_equal_approx(Vector3(1, 2, 3)) or not is_equal_approx(refocus_cam.distance, 4.0): return "refocus should set target and distance"
+	refocus_cam.orbit(Vector2(80, 20))
+	refocus_cam.pan(Vector2(30, 30))
+	refocus_cam.reset()
+	if not refocus_cam.target.is_equal_approx(Vector3(1, 2, 3)) or not is_equal_approx(refocus_cam.distance, 4.0): return "reset should return to the refocused view"
+	if not is_equal_approx(refocus_cam.yaw, ORBIT_CAMERA.DEFAULT_YAW): return "reset should restore the default angles"
+	refocus_cam.refocus(Vector3.ZERO, 100000.0)
+	if refocus_cam.distance > 50.0 + 0.001: return "refocus distance should be clamped to radius*50"
 	# View cameras must never draw the export outline quad (layer 3).
 	if (cam.cull_mask & 4) != 0: return "OrbitCamera must not see layer 3"
 	if (cam.cull_mask & 1) == 0 or (cam.cull_mask & 2) == 0: return "OrbitCamera must see layers 1 and 2"

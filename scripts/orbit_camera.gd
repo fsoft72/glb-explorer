@@ -37,6 +37,13 @@ func frame(center: Vector3, radius: float) -> void:
 	reset()
 
 
+## Move to a new target and distance (distance clamped) and remember them: reset() returns here.
+func refocus(new_target: Vector3, new_distance: float) -> void:
+	_frame_center = new_target
+	_frame_distance = clampf(new_distance, _frame_radius * MIN_DISTANCE_RATIO, _frame_radius * MAX_DISTANCE_RATIO)
+	reset()
+
+
 ## Restore the last framed state and default viewing angles.
 func reset() -> void:
 	target = _frame_center

@@ -85,3 +85,7 @@
 ## Real-model check
 - Tried `/ramdisk/player.glb` (51 MB, 6 animations): export works. Fixed a stray "AnimationPlayer has no current animation" log when the player was idle. Threshold 0.007 gave noisy specks on the shirt, kept 0.02.
 - `tools/export_sample.gd` accepts `-- <glb> <zoom steps> <animation>`.
+
+## Auto-fit - Task 1
+- `scripts/frame_fit.gd`: union of visible pixels, camera adjustment (shift px, distance scale, done).
+- `OrbitCamera.refocus(target, distance)`: new reset view.
