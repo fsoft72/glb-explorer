@@ -6,3 +6,6 @@
 
 ## Task 2 - Orbit camera
 - `scripts/orbit_camera.gd`: MMB orbit, Shift+MMB pan, wheel zoom, Home reset, frame().
+
+## Task 3 - Loader
+- `scripts/model_loader.gd`: runtime GLB loading, bounds, node search, error reporting.
