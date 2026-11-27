@@ -89,3 +89,6 @@
 ## Auto-fit - Task 1
 - `scripts/frame_fit.gd`: union of visible pixels, camera adjustment (shift px, distance scale, done).
 - `OrbitCamera.refocus(target, distance)`: new reset view.
+
+## Auto-fit - Task 2
+- ExportTab fits the camera to the real rendered figure (union of visible pixels over all frames) on model load, animation change and with the "Fit to animation" button; up to 3 passes.

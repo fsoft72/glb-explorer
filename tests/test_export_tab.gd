@@ -88,6 +88,39 @@ func _run() -> String:
 	if tab.export_button.disabled: return "Export PNG should stay enabled after toggling grid"
 	if tab.sheet.get_data() == plain_data: return "grid should change the sheet"
 	if tab.sheet.get_pixel(7, 0).a <= 0.0: return "grid line expected on the sheet"
+	# Auto-fit: measures the rendered figure and nudges the camera (no GPU needed with fake frames).
+	main.open_file("res://samples/rig.glb")
+	if not tab._fit_requested: return "loading a model should request a fit"
+	tab.size_spin.value = 128
+	var small := Image.create(128, 128, false, Image.FORMAT_RGBA8)
+	small.fill_rect(Rect2i(90, 20, 20, 20), Color.WHITE)
+	var cam_before_target: Vector3 = tab.camera.target
+	var cam_before_distance: float = tab.camera.distance
+	if not tab.fit_step([small] as Array[Image]): return "a small off-center figure should adjust the camera"
+	var moved: Vector3 = tab.camera.target - cam_before_target
+	if moved.dot(tab.camera.basis.x) <= 0.0 or moved.dot(tab.camera.basis.y) <= 0.0: return "target should move right and up toward the figure"
+	if tab.camera.distance >= cam_before_distance: return "a small figure should bring the camera closer"
+	var big := Image.create(128, 128, false, Image.FORMAT_RGBA8)
+	big.fill_rect(Rect2i(6, 6, 115, 115), Color.WHITE)
+	tab.request_fit()
+	if tab.fit_step([big] as Array[Image]): return "a figure filling about 90 percent is already fitted"
+	if tab._fit_requested: return "a finished fit should clear the request"
+	var before: Vector3 = tab.camera.target
+	tab.request_fit()
+	if tab.fit_step([Image.create(128, 128, false, Image.FORMAT_RGBA8)] as Array[Image]): return "frames without visible pixels leave the camera alone"
+	if not tab.camera.target.is_equal_approx(before): return "empty frames must not move the camera"
+	tab.request_fit()
+	var passes := 0
+	while tab.fit_step([small] as Array[Image]):
+		passes += 1
+		if passes > 10: return "the fit loop must stop after PASS_LIMIT passes"
+	if passes != FrameFit.PASS_LIMIT: return "expected %d fit passes, got %d" % [FrameFit.PASS_LIMIT, passes]
+	tab._fit_requested = false
+	tab.fit_button.pressed.emit()
+	if not tab._fit_requested: return "the Fit button should request a fit"
+	tab._fit_requested = false
+	tab.anim_select.item_selected.emit(0)
+	if not tab._fit_requested: return "changing the animation should request a fit"
 	# Default framing must fit the model inside the exported square even in a narrow pane.
 	if not is_equal_approx(ExportTab.fit_radius(1.5, Vector2(200, 400)), 3.0): return "narrow pane should enlarge the framed radius"
 	if not is_equal_approx(ExportTab.fit_radius(1.5, Vector2(800, 400)), 1.5): return "wide pane should keep the radius"

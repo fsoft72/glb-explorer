@@ -11,6 +11,7 @@ const HINT_NO_MODEL := "Open a GLB in the 3D Viewer tab"
 var camera := OrbitCamera.new()
 var anim_select := OptionButton.new()
 var export_button := Button.new()
+var fit_button := Button.new()
 var status_label := Label.new()
 var frames_spin := SpinBox.new()
 var size_spin := SpinBox.new()
@@ -27,6 +28,8 @@ var _debounce := Timer.new()
 var _dialog := FileDialog.new()
 var generation := 0 ## Incremented whenever a render starts or is invalidated.
 var _stale := true
+var _fit_requested := false ## A fit measures the next rendered frames and nudges the camera.
+var _fit_passes := 0
 var _frames: Array[Image] = [] ## Rendered frames (inner outline lines included; outer ring and grid are added in compose).
 var _has_model := false
 var _last_signature: Array = []
@@ -45,8 +48,11 @@ func _init() -> void:
 	left.add_child(_view_container)
 	anim_select.item_selected.connect(func(_i: int):
 		_reset_frame_count()
-		_invalidate())
+		request_fit())
 	left.add_child(anim_select)
+	fit_button.text = "Fit to animation"
+	fit_button.pressed.connect(request_fit)
+	left.add_child(fit_button)
 	_add_option_row(left, "Frames", frames_spin, 1, SpritesheetBuilder.MAX_FRAMES, 24)
 	_add_option_row(left, "Frame size (px)", size_spin, FrameRenderer.MIN_FRAME_SIZE, FrameRenderer.MAX_FRAME_SIZE, FrameRenderer.FRAME_SIZE)
 	frames_spin.value_changed.connect(func(_v: float): _invalidate())
@@ -184,6 +190,7 @@ func render_now() -> void:
 		status_label.text = "Rendering is not available on this display"
 		return
 	set_frames(frames)
+	fit_step(frames)
 
 
 ## Use rendered frames: keep them and build the sheet (with the outline and grid options).
@@ -210,6 +217,32 @@ func is_stale() -> bool:
 ## Render only when the preview is out of date (used when the tab is opened).
 func refresh_if_stale() -> void:
 	if _stale: render_now()
+
+
+## Fit the camera to the animated figure: measure the next rendered frames and adjust, repeatedly.
+func request_fit() -> void:
+	_fit_requested = true
+	_fit_passes = 0
+	_invalidate()
+
+
+## One fit pass on rendered frames: center the visible figure and scale the distance so it fills
+## the frame. Returns true when the camera was adjusted (the camera change triggers the next
+## render), false when finished, when no fit is pending or when nothing is visible.
+func fit_step(frames: Array[Image]) -> bool:
+	if not _fit_requested: return false
+	var frame_px := int(size_spin.value)
+	var adjustment := FrameFit.adjustment(FrameFit.union_rect(frames), frame_px)
+	if adjustment.done or _fit_passes >= FrameFit.PASS_LIMIT:
+		_fit_requested = false
+		return false
+	_fit_passes += 1
+	var fov := FrameRenderer.square_fov(camera.fov, _view_container.size)
+	var px_world := 2.0 * camera.distance * tan(deg_to_rad(fov) * 0.5) / frame_px
+	var shift: Vector2 = adjustment.shift
+	var new_target := camera.target + (camera.basis.x * shift.x - camera.basis.y * shift.y) * px_world
+	camera.refocus(new_target, camera.distance * adjustment.scale)
+	return true
 
 
 ## Cancel any running render, drop the sheet from export and schedule a new render.
@@ -243,7 +276,7 @@ func _on_model_shown(result: Dictionary) -> void:
 	_reset_frame_count()
 	sheet = null
 	_preview.set_texture(null)
-	_invalidate()
+	request_fit()
 
 
 ## Write the sheet to the chosen path and report the result.
