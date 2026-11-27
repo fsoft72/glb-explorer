@@ -98,3 +98,7 @@
 
 ## Palette - Task 1
 - `scripts/palette_builder.gd`: shared palette over all frames (equal frame weight, 5-bit buckets, median cut in Oklab), hard alpha on apply.
+
+## Auto-fit review fixes
+- Fit (and `refocus`) keep the user rotation; Home returns to the fitted view and angle.
+- Clipped figures are pulled back with a growing step; a fit that cannot move the camera stops; no intermediate sheet while fit passes run.

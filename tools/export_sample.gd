@@ -1,6 +1,6 @@
 extends SceneTree
 ## Dev tool (needs a real display): exercises the 2D Export tab end to end.
-## Usage: godot --path . -s tools/export_sample.gd -- [glb path] [zoom steps] [animation name]
+## Usage: godot --path . -s tools/export_sample.gd -- [glb path] [zoom steps] [animation name] [orbit pixels]
 ## The export camera fits the figure automatically; the tool waits for the fit passes to settle.
 ## Writes tests/out/export_sample.png (sheet) and tests/out/export_tab.png (window screenshot).
 
@@ -14,7 +14,12 @@ func _init() -> void:
 	main.open_file(args[0] if args.size() > 0 else "res://samples/overlap.glb")
 	main.tabs.current_tab = 1
 	var tab = main.export_tab
+	for i in 5: await process_frame # let the tab lay out (the first framing happens then)
 	tab.size_spin.value = 128
+	var orbit_before := 0.0
+	if args.size() > 3:
+		tab.camera.orbit(Vector2(float(args[3]), 0.0)) # user rotation to keep through the fit
+		orbit_before = tab.camera.yaw
 	if args.size() > 1 and float(args[1]) != 0.0: tab.camera.zoom(float(args[1])) # extra zoom steps (0.9^n distance)
 	if args.size() > 2:
 		var names: Array = tab.get_animation_names()
@@ -36,6 +41,7 @@ func _init() -> void:
 		await process_frame
 		waited += 1
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path("res://tests/out"))
+	print("yaw_before=", orbit_before, " yaw_after=", tab.camera.yaw)
 	print("fit_requested=", tab._fit_requested, " passes=", tab._fit_passes, " distance=", tab.camera.distance)
 	print("save=", main.export_tab.save_png("res://tests/out/export_sample.png"), " status=", main.export_tab.status_label.text)
 	root.get_texture().get_image().save_png("res://tests/out/export_tab.png")

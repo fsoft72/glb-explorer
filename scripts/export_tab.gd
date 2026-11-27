@@ -30,6 +30,7 @@ var generation := 0 ## Incremented whenever a render starts or is invalidated.
 var _stale := true
 var _fit_requested := false ## A fit measures the next rendered frames and nudges the camera.
 var _fit_passes := 0
+var _fit_clipped_streak := 0
 var _frames: Array[Image] = [] ## Rendered frames (inner outline lines included; outer ring and grid are added in compose).
 var _has_model := false
 var _last_signature: Array = []
@@ -184,13 +185,14 @@ func render_now() -> void:
 	var frames := await _renderer.render_frames(camera, _view_container.size, player if use_anim else null, anim, times, func(): return gen != generation)
 	if gen != generation: return
 	if frames.is_empty():
+		_fit_requested = false
 		sheet = null
 		_preview.set_texture(null)
 		export_button.disabled = true
 		status_label.text = "Rendering is not available on this display"
 		return
+	if fit_step(frames): return # the camera moved: the next render follows, no intermediate sheet
 	set_frames(frames)
-	fit_step(frames)
 
 
 ## Use rendered frames: keep them and build the sheet (with the outline and grid options).
@@ -223,6 +225,7 @@ func refresh_if_stale() -> void:
 func request_fit() -> void:
 	_fit_requested = true
 	_fit_passes = 0
+	_fit_clipped_streak = 0
 	_invalidate()
 
 
@@ -232,16 +235,23 @@ func request_fit() -> void:
 func fit_step(frames: Array[Image]) -> bool:
 	if not _fit_requested: return false
 	var frame_px := int(size_spin.value)
-	var adjustment := FrameFit.adjustment(FrameFit.union_rect(frames), frame_px)
+	var used := FrameFit.union_rect(frames)
+	var adjustment := FrameFit.adjustment(used, frame_px, _fit_clipped_streak)
 	if adjustment.done or _fit_passes >= FrameFit.PASS_LIMIT:
 		_fit_requested = false
 		return false
 	_fit_passes += 1
+	_fit_clipped_streak = _fit_clipped_streak + 1 if FrameFit.touches_border(used, frame_px) else 0
 	var fov := FrameRenderer.square_fov(camera.fov, _view_container.size)
 	var px_world := 2.0 * camera.distance * tan(deg_to_rad(fov) * 0.5) / frame_px
 	var shift: Vector2 = adjustment.shift
-	var new_target := camera.target + (camera.basis.x * shift.x - camera.basis.y * shift.y) * px_world
-	camera.refocus(new_target, camera.distance * adjustment.scale)
+	var old_target := camera.target
+	var old_distance := camera.distance
+	var new_target := old_target + (camera.basis.x * shift.x - camera.basis.y * shift.y) * px_world
+	camera.refocus(new_target, old_distance * adjustment.scale)
+	if camera.target.is_equal_approx(old_target) and is_equal_approx(camera.distance, old_distance):
+		_fit_requested = false # nothing changed (zoom limit): no new render would follow
+		return false
 	return true
 
 

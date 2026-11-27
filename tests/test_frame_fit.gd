@@ -28,6 +28,9 @@ func _run() -> String:
 	var blank: Array[Image] = [Image.create(128, 128, false, Image.FORMAT_RGBA8)]
 	if FrameFit.union_rect(blank).has_area(): return "transparent frames should give an empty rect"
 	if FrameFit.union_rect([] as Array[Image]).has_area(): return "no frames should give an empty rect"
+	var streak: Dictionary = FrameFit.adjustment(Rect2i(0, 0, 128, 128), 128, 2)
+	if streak.scale < pow(FrameFit.CLIPPED_MIN_SCALE, 3.0) - 0.001: return "clipped passes should grow: expected >= 1.15^3, got %f" % streak.scale
+	if not FrameFit.touches_border(Rect2i(0, 5, 50, 50), 128) or FrameFit.touches_border(Rect2i(5, 5, 50, 50), 128): return "touches_border wrong"
 	return ""
 
 

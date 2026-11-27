@@ -22,14 +22,21 @@ static func union_rect(frames: Array[Image]) -> Rect2i:
 
 
 ## How to move the camera so a figure occupying `used` (pixels of a square frame) fills the frame.
+## `clipped_streak` = number of previous consecutive passes in which the figure touched the border:
+## the minimum pull-back grows with it (1.15, 1.32, 1.52, ...) because a clipped box hides how
+## much of the figure is cut off.
 ## Returns { "shift": Vector2 px (box center minus frame center, y down),
 ## "scale": float distance multiplier, "done": bool }.
-static func adjustment(used: Rect2i, frame_size: int) -> Dictionary:
+static func adjustment(used: Rect2i, frame_size: int, clipped_streak: int = 0) -> Dictionary:
 	if not used.has_area(): return { "shift": Vector2.ZERO, "scale": 1.0, "done": true }
 	var center := Vector2(used.position) + Vector2(used.size) * 0.5
 	var shift := center - Vector2(frame_size, frame_size) * 0.5
 	var scale := maxf(used.size.x, used.size.y) / (frame_size * FILL)
-	var touches_border := used.position.x <= 0 or used.position.y <= 0 or used.end.x >= frame_size or used.end.y >= frame_size
-	if touches_border: scale = maxf(scale, CLIPPED_MIN_SCALE)
+	if touches_border(used, frame_size): scale = maxf(scale, pow(CLIPPED_MIN_SCALE, 1 + clipped_streak))
 	var done := absf(shift.x) < SHIFT_TOLERANCE_PX and absf(shift.y) < SHIFT_TOLERANCE_PX and absf(scale - 1.0) < SCALE_TOLERANCE
 	return { "shift": shift, "scale": scale, "done": done }
+
+
+## True when the visible box touches the border of a square frame (the figure is clipped).
+static func touches_border(used: Rect2i, frame_size: int) -> bool:
+	return used.has_area() and (used.position.x <= 0 or used.position.y <= 0 or used.end.x >= frame_size or used.end.y >= frame_size)

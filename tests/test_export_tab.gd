@@ -121,6 +121,27 @@ func _run() -> String:
 	tab._fit_requested = false
 	tab.anim_select.item_selected.emit(0)
 	if not tab._fit_requested: return "changing the animation should request a fit"
+	# Review fixes: angle kept, clipped growth, no stuck request, no sheet while a pass is pending.
+	tab.request_fit()
+	tab.camera.orbit(Vector2(120, 30))
+	var yaw_before: float = tab.camera.yaw
+	tab.fit_step([small] as Array[Image])
+	if not is_equal_approx(tab.camera.yaw, yaw_before): return "a fit pass must keep the camera angle"
+	tab.request_fit()
+	var full := Image.create(128, 128, false, Image.FORMAT_RGBA8)
+	full.fill(Color.WHITE)
+	var ratios: Array[float] = []
+	for i in 3:
+		var d0: float = tab.camera.distance
+		if not tab.fit_step([full] as Array[Image]): return "a clipped figure should keep pulling back (pass %d)" % i
+		ratios.append(tab.camera.distance / d0)
+	if not (ratios[1] > ratios[0] and ratios[2] > ratios[1]): return "clipped pull-back should grow each pass: %s" % [ratios]
+	tab.camera.refocus(Vector3.ZERO, 0.0)
+	tab.request_fit()
+	var tiny := Image.create(128, 128, false, Image.FORMAT_RGBA8)
+	tiny.fill_rect(Rect2i(59, 59, 10, 10), Color.WHITE)
+	if tab.fit_step([tiny] as Array[Image]): return "a fit that cannot move the camera must stop"
+	if tab._fit_requested: return "a fit that cannot move the camera must clear the request"
 	# Default framing must fit the model inside the exported square even in a narrow pane.
 	if not is_equal_approx(ExportTab.fit_radius(1.5, Vector2(200, 400)), 3.0): return "narrow pane should enlarge the framed radius"
 	if not is_equal_approx(ExportTab.fit_radius(1.5, Vector2(800, 400)), 1.5): return "wide pane should keep the radius"

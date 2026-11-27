@@ -65,6 +65,19 @@ func _run() -> String:
 	if not is_equal_approx(refocus_cam.yaw, ORBIT_CAMERA.DEFAULT_YAW): return "reset should restore the default angles"
 	refocus_cam.refocus(Vector3.ZERO, 100000.0)
 	if refocus_cam.distance > 50.0 + 0.001: return "refocus distance should be clamped to radius*50"
+	# refocus keeps the user's viewing angle; reset returns to the refocused view and angle.
+	var angle_cam = ORBIT_CAMERA.new()
+	angle_cam.frame(Vector3.ZERO, 1.0)
+	angle_cam.orbit(Vector2(150, 40))
+	var kept_yaw: float = angle_cam.yaw
+	var kept_pitch: float = angle_cam.pitch
+	angle_cam.refocus(Vector3(0, 1, 0), 3.0)
+	if not is_equal_approx(angle_cam.yaw, kept_yaw) or not is_equal_approx(angle_cam.pitch, kept_pitch): return "refocus must keep yaw and pitch"
+	angle_cam.orbit(Vector2(-300, 80))
+	angle_cam.reset()
+	if not is_equal_approx(angle_cam.yaw, kept_yaw) or not is_equal_approx(angle_cam.pitch, kept_pitch): return "reset after refocus should return to the refocused angle"
+	angle_cam.frame(Vector3.ZERO, 1.0)
+	if not is_equal_approx(angle_cam.yaw, ORBIT_CAMERA.DEFAULT_YAW): return "frame() should restore the default angle"
 	# View cameras must never draw the export outline quad (layer 3).
 	if (cam.cull_mask & 4) != 0: return "OrbitCamera must not see layer 3"
 	if (cam.cull_mask & 1) == 0 or (cam.cull_mask & 2) == 0: return "OrbitCamera must see layers 1 and 2"

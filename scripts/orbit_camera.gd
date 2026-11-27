@@ -21,6 +21,8 @@ var pitch := DEFAULT_PITCH
 var _frame_center := Vector3.ZERO
 var _frame_radius := 1.0
 var _frame_distance := 5.0
+var _frame_yaw := DEFAULT_YAW
+var _frame_pitch := DEFAULT_PITCH
 
 
 func _init() -> void:
@@ -32,15 +34,20 @@ func frame(center: Vector3, radius: float) -> void:
 	_frame_radius = radius if radius > 0.0 else 1.0
 	_frame_center = center
 	_frame_distance = _frame_radius / sin(deg_to_rad(fov) * 0.5) * 1.1
+	_frame_yaw = DEFAULT_YAW
+	_frame_pitch = DEFAULT_PITCH
 	near = _frame_radius * 0.01
 	far = _frame_radius * 500.0
 	reset()
 
 
-## Move to a new target and distance (distance clamped) and remember them: reset() returns here.
+## Move to a new target and distance (distance clamped) keeping the current viewing angle,
+## and remember this view (target, distance and angle): reset() returns here.
 func refocus(new_target: Vector3, new_distance: float) -> void:
 	_frame_center = new_target
 	_frame_distance = clampf(new_distance, _frame_radius * MIN_DISTANCE_RATIO, _frame_radius * MAX_DISTANCE_RATIO)
+	_frame_yaw = yaw
+	_frame_pitch = pitch
 	reset()
 
 
@@ -48,8 +55,8 @@ func refocus(new_target: Vector3, new_distance: float) -> void:
 func reset() -> void:
 	target = _frame_center
 	distance = _frame_distance
-	yaw = DEFAULT_YAW
-	pitch = DEFAULT_PITCH
+	yaw = _frame_yaw
+	pitch = _frame_pitch
 	_update_transform()
 
 
