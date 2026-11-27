@@ -11,6 +11,7 @@ const PAN_SPEED := 0.0016
 const ZOOM_FACTOR := 0.9
 const MIN_DISTANCE_RATIO := 0.05
 const MAX_DISTANCE_RATIO := 50.0
+const VIEW_CULL_MASK := 3 ## Layers 1 (model) and 2 (grid, overlay); never layer 3 (export outline quad).
 
 var target := Vector3.ZERO
 var distance := 5.0
@@ -20,6 +21,10 @@ var pitch := DEFAULT_PITCH
 var _frame_center := Vector3.ZERO
 var _frame_radius := 1.0
 var _frame_distance := 5.0
+
+
+func _init() -> void:
+	cull_mask = VIEW_CULL_MASK
 
 
 ## Frame a sphere (center, radius) so it fits the view; remembers it for reset().

@@ -8,12 +8,15 @@ const FRAME_SIZE := 128
 const MIN_FRAME_SIZE := 16
 const MAX_FRAME_SIZE := 512
 const MODEL_LAYER_MASK := 1
+const OUTLINE_LAYER := 4 ## Visual layer 3: the outline quad, seen only by the render camera.
+const OUTLINE_SHADER := preload("res://shaders/depth_outline.gdshader")
 const AMBIENT_COLOR := Color(0.7, 0.7, 0.75)
 const AMBIENT_ENERGY := 0.6
 
 var _viewport := SubViewport.new()
 var _camera := Camera3D.new()
 var _busy := false
+var _outline_quad := MeshInstance3D.new()
 var _frame_size := FRAME_SIZE
 
 
@@ -23,6 +26,32 @@ static func square_fov(fov_deg: float, view_size: Vector2) -> float:
 	if view_size.x <= 0.0 or view_size.y <= 0.0: return fov_deg
 	var ratio := minf(1.0, view_size.x / view_size.y)
 	return rad_to_deg(2.0 * atan(tan(deg_to_rad(fov_deg) * 0.5) * ratio))
+
+
+## Show or hide the depth-edge outline pass drawn into every rendered frame.
+func set_outline(on: bool) -> void:
+	_outline_quad.visible = on
+
+
+## True when the outline pass is active.
+func is_outline_enabled() -> bool:
+	return _outline_quad.visible
+
+
+## Full-screen quad (child of the render camera) with the depth-edge shader.
+func _setup_outline_quad() -> void:
+	var quad := QuadMesh.new()
+	quad.size = Vector2(2.0, 2.0)
+	var material := ShaderMaterial.new()
+	material.shader = OUTLINE_SHADER
+	material.set_shader_parameter("compat_depth", RenderingServer.get_current_rendering_method() == "gl_compatibility")
+	_outline_quad.mesh = quad
+	_outline_quad.material_override = material
+	_outline_quad.layers = OUTLINE_LAYER
+	_outline_quad.extra_cull_margin = 16384.0
+	_outline_quad.visible = false
+	_outline_quad.position = Vector3(0.0, 0.0, -1.0)
+	_camera.add_child(_outline_quad)
 
 
 ## Set the side (px) of the rendered square frames; applied at the start of the next render.
@@ -42,9 +71,10 @@ func setup(world: World3D) -> void:
 	env.ambient_light_color = AMBIENT_COLOR
 	env.ambient_light_energy = AMBIENT_ENERGY
 	_camera.environment = env
-	_camera.cull_mask = MODEL_LAYER_MASK
+	_camera.cull_mask = MODEL_LAYER_MASK | OUTLINE_LAYER
 	_camera.current = true
 	_viewport.add_child(_camera)
+	_setup_outline_quad()
 	add_child(_viewport)
 
 

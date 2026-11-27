@@ -75,6 +75,35 @@ func _make_static() -> Node3D:
 	return root
 
 
+## Build a "torso" box with a rotated "arm" box in front of it (inner outline check).
+func _make_overlap() -> Node3D:
+	var root := Node3D.new()
+	root.name = "Overlap"
+	var torso := MeshInstance3D.new()
+	torso.name = "Torso"
+	var torso_mesh := BoxMesh.new()
+	torso_mesh.size = Vector3(1.0, 2.0, 0.6)
+	var torso_mat := StandardMaterial3D.new()
+	torso_mat.albedo_color = Color(0.55, 0.5, 0.4)
+	torso_mesh.material = torso_mat
+	torso.mesh = torso_mesh
+	torso.position = Vector3(0, 1, 0)
+	root.add_child(torso)
+	var arm := MeshInstance3D.new()
+	arm.name = "Arm"
+	var arm_mesh := BoxMesh.new()
+	arm_mesh.size = Vector3(0.35, 1.3, 0.35)
+	var arm_mat := StandardMaterial3D.new()
+	arm_mat.albedo_color = Color(0.85, 0.55, 0.45)
+	arm_mesh.material = arm_mat
+	arm.mesh = arm_mesh
+	arm.position = Vector3(0.1, 1.1, 0.5)
+	arm.rotation = Vector3(0.0, 0.0, 0.3)
+	root.add_child(arm)
+	_set_owner_recursive(root, root)
+	return root
+
+
 ## Set owner on all descendants so the exporter sees them.
 func _set_owner_recursive(node: Node, owner_node: Node) -> void:
 	for child in node.get_children():
@@ -93,5 +122,5 @@ func _export(root: Node, path: String) -> bool:
 
 func _init() -> void:
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path("res://samples"))
-	var ok := _export(_make_rig(), "res://samples/rig.glb") and _export(_make_static(), "res://samples/static.glb")
+	var ok := _export(_make_rig(), "res://samples/rig.glb") and _export(_make_static(), "res://samples/static.glb") and _export(_make_overlap(), "res://samples/overlap.glb")
 	quit(0 if ok else 1)

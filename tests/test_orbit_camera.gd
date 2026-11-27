@@ -53,6 +53,9 @@ func _run() -> String:
 	cam.reset()
 	if not cam.target.is_equal_approx(Vector3.ZERO) or not is_equal_approx(cam.distance, d0):
 		return "reset should restore the framed state"
+	# View cameras must never draw the export outline quad (layer 3).
+	if (cam.cull_mask & 4) != 0: return "OrbitCamera must not see layer 3"
+	if (cam.cull_mask & 1) == 0 or (cam.cull_mask & 2) == 0: return "OrbitCamera must see layers 1 and 2"
 	# Mouse mapping: LMB orbit, Shift+LMB pan, Alt+LMB and MMB ignored.
 	cam.reset()
 	var yaw_before: float = cam.yaw
