@@ -144,3 +144,6 @@
 - `scripts/editor_theme.gd`: `EditorTheme.build()` creates a dark Godot-editor-like Theme in code (buttons, fields, sliders, tabs, popups, lists).
 - `scripts/main.gd` applies it to the root Control; all children and file dialogs inherit it.
 - `tests/test_editor_theme.gd`: checks theme styleboxes and that the main scene applies it.
+
+## 2D Export padding
+- `scripts/export_tab.gd`: left and right panes wrapped in a 10 px `MarginContainer` (`PANE_PADDING`) so they no longer touch the tab borders.

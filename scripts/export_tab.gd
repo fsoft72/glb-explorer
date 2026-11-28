@@ -7,6 +7,7 @@ const STATIC_POSE_LABEL := "(static pose)"
 const DEBOUNCE_SECONDS := 0.35
 const PALETTE_CHUNK_PIXELS := 250000 ## Pixels processed per process frame while computing the palette.
 const LEFT_MIN_WIDTH := 380.0
+const PANE_PADDING := 10 ## Margin around the left and right panes, in pixels.
 const PLAYER_MIN_WIDTH := 200.0
 const PREVIEW_MIN_WIDTH := 200.0
 const PLAYER_STRETCH_RATIO := 0.4 ## Initial share of the player next to the sheet preview (1.0).
@@ -113,7 +114,7 @@ func _init() -> void:
 	grid_check.text = "Grid lines"
 	grid_check.toggled.connect(func(_on: bool): _rebuild_sheet())
 	left.add_child(grid_check)
-	add_child(left)
+	add_child(_padded(left))
 	var right := VBoxContainer.new()
 	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	preview_split.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -132,7 +133,7 @@ func _init() -> void:
 	export_button.disabled = true
 	export_button.pressed.connect(func(): _dialog.popup_centered_ratio(0.6))
 	right.add_child(export_button)
-	add_child(right)
+	add_child(_padded(right))
 	_debounce.one_shot = true
 	_debounce.wait_time = DEBOUNCE_SECONDS
 	_debounce.timeout.connect(func(): render_now())
@@ -144,6 +145,16 @@ func _init() -> void:
 	_dialog.current_file = "spritesheet.png"
 	_dialog.file_selected.connect(_on_export_path_selected)
 	add_child(_dialog)
+
+
+## Wrap a pane in a MarginContainer so it does not touch the tab borders.
+func _padded(pane: Control) -> MarginContainer:
+	var margin := MarginContainer.new()
+	margin.size_flags_horizontal = pane.size_flags_horizontal
+	for side in ["left", "right", "top", "bottom"]:
+		margin.add_theme_constant_override("margin_" + side, PANE_PADDING)
+	margin.add_child(pane)
+	return margin
 
 
 ## Add a labeled SpinBox row to a container.
