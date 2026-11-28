@@ -1,0 +1,65 @@
+name: Release
+
+# Runs only when a version tag (v*) is pushed.
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+env:
+  APP_NAME: glb-explorer
+
+jobs:
+  export:
+    runs-on: ubuntu-latest
+    container:
+      image: barichello/godot-ci:4.6
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install export templates
+        run: |
+          # The image ships templates outside the HOME used by GitHub containers.
+          mkdir -p ~/.local/share/godot/export_templates
+          for src in /root/.local/share/godot/export_templates/4.6.stable /root/.local/share/godot/templates/4.6.stable; do
+            if [ -d "$src" ]; then
+              cp -r "$src" ~/.local/share/godot/export_templates/4.6.stable
+              break
+            fi
+          done
+          ls ~/.local/share/godot/export_templates/4.6.stable | head
+
+      - name: Import project
+        run: godot --headless --import || true
+
+      - name: Export Linux
+        run: |
+          mkdir -p build
+          godot --headless --export-release "Linux" "build/${APP_NAME}.x86_64"
+
+      - name: Export Windows
+        run: godot --headless --export-release "Windows" "build/${APP_NAME}.exe"
+
+      - name: Export Web
+        run: |
+          mkdir -p build/web
+          godot --headless --export-release "Web" build/web/index.html
+
+      - name: Package
+        run: |
+          mkdir -p dist
+          TAG="${GITHUB_REF_NAME}"
+          chmod +x "build/${APP_NAME}.x86_64"
+          tar -czf "dist/${APP_NAME}-${TAG}-linux-x86_64.tar.gz" -C build "${APP_NAME}.x86_64"
+          (cd build && zip -q "../dist/${APP_NAME}-${TAG}-windows-x86_64.zip" "${APP_NAME}.exe")
+          (cd build/web && zip -q -r "../../dist/${APP_NAME}-${TAG}-web.zip" .)
+          ls -l dist
+
+      - name: Create GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
+          generate_release_notes: true

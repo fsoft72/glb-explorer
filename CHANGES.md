@@ -135,3 +135,7 @@
 
 ## Linux export
 - `export_presets.cfg` Linux x86_64 preset (embedded PCK, samples/tests/tools/docs excluded). Build: `godot --headless --path . --export-release Linux` -> `build/glb-explorer.x86_64` (ignored by git).
+
+## CI release
+- `export_presets.cfg`: added Windows and Web (no threads) presets next to Linux.
+- `.github/workflows/release.yml`: on `v*` tag push, exports Linux, Windows and Web with `barichello/godot-ci:4.6` and publishes a GitHub release with the archives.
