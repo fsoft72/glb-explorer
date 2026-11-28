@@ -162,3 +162,6 @@
 
 ## Release script
 - `scripts/release.sh <X.Y.Z>`: checks the tree is clean, bumps `config/version` in `project.godot`, commits, and creates the annotated tag `vX.Y.Z`. Then pushes the commit and the tag, which starts the release workflow.
+
+## Release 0.1.2
+- Version bumped to 0.1.2.
