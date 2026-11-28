@@ -159,3 +159,6 @@
 
 ## About repo link
 - `scripts/about_dialog.gd`: added the project repo link as the last line of the About dialog (`REPO_URL`).
+
+## Release script
+- `scripts/release.sh <X.Y.Z> [--push]`: checks the tree is clean, bumps `config/version` in `project.godot`, commits, and creates the annotated tag `vX.Y.Z`. `--push` also pushes commit and tag, which starts the release workflow.
