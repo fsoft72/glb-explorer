@@ -147,3 +147,7 @@
 
 ## 2D Export padding
 - `scripts/export_tab.gd`: left and right panes wrapped in a 10 px `MarginContainer` (`PANE_PADDING`) so they no longer touch the tab borders.
+
+## About button
+- `scripts/main.gd`: flat "About" button anchored flush right on the tab bar; opens an AcceptDialog with app name, version and Godot version.
+- `project.godot`: added `config/version="0.1.0"`.

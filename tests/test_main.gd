@@ -56,6 +56,8 @@ func _run() -> String:
 	if not viewer.grid.visible: return "grid_toggled(true) should show the grid"
 	panel.grid_check.button_pressed = false
 	if viewer.grid.visible: return "unchecking the grid checkbox should hide the grid"
+	if main.about_button.get_parent() != main.tabs.get_tab_bar(): return "About button should live on the tab bar"
+	if main.about_button.get_global_rect().end.x < main.tabs.get_tab_bar().get_global_rect().end.x - 1.0: return "About button should be flush right on the tab bar"
 	return ""
 
 

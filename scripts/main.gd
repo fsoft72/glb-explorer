@@ -9,6 +9,8 @@ var export_tab := ExportTab.new()
 var _view_modes := ViewModes.new()
 var _mode := ViewModes.Mode.TEXTURED
 var _dialog := FileDialog.new()
+var about_button := Button.new()
+var _about_dialog := AcceptDialog.new()
 
 
 func _ready() -> void:
@@ -34,6 +36,7 @@ func _ready() -> void:
 	export_tab.setup(viewer)
 	tabs.tab_changed.connect(_on_tab_changed)
 	_setup_dialog()
+	_setup_about()
 	_connect_signals()
 	get_window().files_dropped.connect(_on_files_dropped)
 
@@ -86,6 +89,25 @@ func _connect_signals() -> void:
 	panel.stop_requested.connect(_on_stop)
 	panel.loop_toggled.connect(_on_loop_toggled)
 	viewer.rotation_changed.connect(panel.show_rotation)
+
+
+## Add an About button flush right on the tab bar, and the dialog it opens.
+func _setup_about() -> void:
+	about_button.text = "About"
+	about_button.flat = true
+	about_button.focus_mode = Control.FOCUS_NONE
+	about_button.set_anchors_and_offsets_preset(Control.PRESET_CENTER_RIGHT)
+	about_button.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	about_button.grow_vertical = Control.GROW_DIRECTION_BOTH
+	about_button.pressed.connect(func(): _about_dialog.popup_centered())
+	tabs.get_tab_bar().add_child(about_button)
+	_about_dialog.title = "About"
+	_about_dialog.dialog_text = "%s %s\nGLB viewer and 2D spritesheet exporter.\nBuilt with Godot %s" % [
+		ProjectSettings.get_setting("application/config/name"),
+		ProjectSettings.get_setting("application/config/version", ""),
+		Engine.get_version_info().string,
+	]
+	add_child(_about_dialog)
 
 
 ## Create the open-file dialog.
