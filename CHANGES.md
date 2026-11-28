@@ -156,3 +156,6 @@
 - `scripts/about_dialog.gd`: `AboutDialog` with app name, version, author + GitHub link, Godot version and MIT license line.
 - `scripts/editor_theme.gd`: Window border expands upward by `TITLE_HEIGHT` so embedded dialogs show a styled title bar.
 - `.github/workflows/release.yml`: stamps `config/version` in `project.godot` from the pushed tag before exporting.
+
+## About repo link
+- `scripts/about_dialog.gd`: added the project repo link as the last line of the About dialog (`REPO_URL`).

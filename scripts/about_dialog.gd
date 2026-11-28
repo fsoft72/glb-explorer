@@ -4,8 +4,9 @@ extends AcceptDialog
 
 const AUTHOR := "Fabio Rotondo"
 const AUTHOR_URL := "https://github.com/fsoft72"
+const REPO_URL := "https://github.com/fsoft72/glb-explorer"
 const LICENSE_TEXT := "This is Free Software under the MIT License"
-const DIALOG_SIZE := Vector2i(420, 300)
+const DIALOG_SIZE := Vector2i(420, 330)
 const NAME_FONT_SIZE := 24
 
 
@@ -25,6 +26,7 @@ func _init() -> void:
 	box.add_child(_make_label("Built with Godot " + Engine.get_version_info().string, EditorTheme.FONT_SIZE, EditorTheme.COLOR_TEXT))
 	box.add_child(_spacer())
 	box.add_child(_make_label(LICENSE_TEXT, EditorTheme.FONT_SIZE - 1, EditorTheme.COLOR_TEXT_DIM))
+	box.add_child(_make_link(REPO_URL))
 	add_child(box)
 
 
