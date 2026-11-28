@@ -139,3 +139,8 @@
 ## CI release
 - `export_presets.cfg`: added Windows and Web (no threads) presets next to Linux.
 - `.github/workflows/release.yml`: on `v*` tag push, exports Linux, Windows and Web with `barichello/godot-ci:4.6` and publishes a GitHub release with the archives.
+
+## Editor-style dark theme
+- `scripts/editor_theme.gd`: `EditorTheme.build()` creates a dark Godot-editor-like Theme in code (buttons, fields, sliders, tabs, popups, lists).
+- `scripts/main.gd` applies it to the root Control; all children and file dialogs inherit it.
+- `tests/test_editor_theme.gd`: checks theme styleboxes and that the main scene applies it.

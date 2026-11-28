@@ -12,6 +12,7 @@ var _dialog := FileDialog.new()
 
 
 func _ready() -> void:
+	theme = EditorTheme.build()
 	tabs.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(tabs)
 	var row := HBoxContainer.new()
