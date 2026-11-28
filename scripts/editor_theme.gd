@@ -15,6 +15,7 @@ const COLOR_TEXT_DIM := Color("8b93a1")
 const COLOR_TEXT_DISABLED := Color("5c6371")
 const RADIUS := 3
 const FONT_SIZE := 14
+const TITLE_HEIGHT := 32
 
 
 ## Build and return the theme.
@@ -70,8 +71,14 @@ static func _setup_panels(t: Theme) -> void:
 	t.set_stylebox("panel", "Panel", _flat(COLOR_PANEL))
 	t.set_stylebox("panel", "PanelContainer", _flat(COLOR_PANEL, COLOR_BORDER, 1, 0))
 	t.set_stylebox("panel", "AcceptDialog", _flat(COLOR_PANEL, COLOR_BORDER, 1, 8))
-	t.set_stylebox("embedded_border", "Window", _flat(COLOR_PANEL, COLOR_BORDER, 1, 8))
-	t.set_stylebox("embedded_unfocused_border", "Window", _flat(COLOR_PANEL, COLOR_BORDER, 1, 8))
+	# The border must expand upward by title_height so the title bar gets a background.
+	for border in ["embedded_border", "embedded_unfocused_border"]:
+		var sb := _flat(COLOR_PANEL, COLOR_BORDER, 1, 8)
+		sb.expand_margin_top = TITLE_HEIGHT
+		sb.border_width_top = 0
+		t.set_stylebox(border, "Window", sb)
+	t.set_constant("title_height", "Window", TITLE_HEIGHT)
+	t.set_constant("title_outline_size", "Window", 0)
 	t.set_color("title_color", "Window", COLOR_TEXT)
 
 

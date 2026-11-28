@@ -151,3 +151,8 @@
 ## About button
 - `scripts/main.gd`: flat "About" button anchored flush right on the tab bar; opens an AcceptDialog with app name, version and Godot version.
 - `project.godot`: added `config/version="0.1.0"`.
+
+## About dialog redesign
+- `scripts/about_dialog.gd`: `AboutDialog` with app name, version, author + GitHub link, Godot version and MIT license line.
+- `scripts/editor_theme.gd`: Window border expands upward by `TITLE_HEIGHT` so embedded dialogs show a styled title bar.
+- `.github/workflows/release.yml`: stamps `config/version` in `project.godot` from the pushed tag before exporting.

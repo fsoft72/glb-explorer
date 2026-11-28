@@ -10,7 +10,7 @@ var _view_modes := ViewModes.new()
 var _mode := ViewModes.Mode.TEXTURED
 var _dialog := FileDialog.new()
 var about_button := Button.new()
-var _about_dialog := AcceptDialog.new()
+var _about_dialog := AboutDialog.new()
 
 
 func _ready() -> void:
@@ -101,12 +101,6 @@ func _setup_about() -> void:
 	about_button.grow_vertical = Control.GROW_DIRECTION_BOTH
 	about_button.pressed.connect(func(): _about_dialog.popup_centered())
 	tabs.get_tab_bar().add_child(about_button)
-	_about_dialog.title = "About"
-	_about_dialog.dialog_text = "%s %s\nGLB viewer and 2D spritesheet exporter.\nBuilt with Godot %s" % [
-		ProjectSettings.get_setting("application/config/name"),
-		ProjectSettings.get_setting("application/config/version", ""),
-		Engine.get_version_info().string,
-	]
 	add_child(_about_dialog)
 
 

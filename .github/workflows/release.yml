@@ -32,6 +32,12 @@ jobs:
           done
           ls ~/.local/share/godot/export_templates/4.6.stable | head
 
+      - name: Stamp version from tag
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          sed -i "s|^config/version=.*|config/version=\"${VERSION}\"|" project.godot
+          grep '^config/version' project.godot
+
       - name: Import project
         run: godot --headless --import || true
 
