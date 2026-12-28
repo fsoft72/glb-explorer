@@ -165,3 +165,6 @@
 
 ## Release 0.1.2
 - Version bumped to 0.1.2.
+
+## Skinned model bounds
+- `scripts/model_loader.gd`: bounds of skinned meshes follow the skeleton (rest pose * bind pose) instead of the mesh node transform. Fixes models (e.g. Mixamo exports with a scaled armature) framed far too close, with zoom out blocked.

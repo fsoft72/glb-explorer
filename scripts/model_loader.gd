@@ -39,10 +39,27 @@ static func compute_bounds(root: Node3D) -> AABB:
 	for node in find_nodes(root, &"MeshInstance3D"):
 		var mi := node as MeshInstance3D
 		if mi.mesh == null: continue
-		var box := _local_to_root(mi, root) * mi.mesh.get_aabb()
-		bounds = box if first else bounds.merge(box)
-		first = false
+		for xf in _mesh_transforms(mi, root):
+			var box := xf * mi.mesh.get_aabb()
+			bounds = box if first else bounds.merge(box)
+			first = false
 	return bounds
+
+
+## Mesh space to root space transforms. A skinned mesh is drawn by its bones (rest
+## pose * bind pose), not by its node transform, so it gets one transform per bind.
+static func _mesh_transforms(mi: MeshInstance3D, root: Node3D) -> Array[Transform3D]:
+	var out: Array[Transform3D] = []
+	var skeleton := mi.get_node_or_null(mi.skeleton) as Skeleton3D
+	if skeleton != null and mi.skin != null:
+		var skeleton_xf := _local_to_root(skeleton, root)
+		for i in mi.skin.get_bind_count():
+			var bone := mi.skin.get_bind_bone(i)
+			if bone < 0: bone = skeleton.find_bone(mi.skin.get_bind_name(i))
+			if bone < 0: continue
+			out.append(skeleton_xf * skeleton.get_bone_global_rest(bone) * mi.skin.get_bind_pose(i))
+	if out.is_empty(): out.append(_local_to_root(mi, root))
+	return out
 
 
 ## All descendants (and root itself) of the given class name.

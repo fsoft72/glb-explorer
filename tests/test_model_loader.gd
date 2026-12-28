@@ -30,6 +30,27 @@ func _run() -> String:
 		return "corrupt file should return error"
 	if MODEL_LOADER.compute_bounds(Node3D.new()).size != Vector3.ZERO:
 		return "no meshes should give an empty AABB"
+	return _check_skinned_bounds()
+
+
+## A skinned mesh is drawn by its skeleton, so bounds must ignore the mesh node transform.
+func _check_skinned_bounds() -> String:
+	var root := Node3D.new()
+	var skeleton := Skeleton3D.new()
+	skeleton.scale = Vector3.ONE * 0.001
+	root.add_child(skeleton)
+	skeleton.add_bone("root")
+	var skin := Skin.new()
+	skin.add_bind(0, Transform3D.IDENTITY.scaled(Vector3.ONE * 1000.0))
+	var mi := MeshInstance3D.new()
+	mi.mesh = BoxMesh.new()
+	mi.skin = skin
+	skeleton.add_child(mi)
+	mi.skeleton = mi.get_path_to(skeleton)
+	var size: Vector3 = MODEL_LOADER.compute_bounds(root).size
+	root.free()
+	if not size.is_equal_approx(Vector3.ONE):
+		return "skinned mesh bounds should follow the skeleton, got " + str(size)
 	return ""
 
 
