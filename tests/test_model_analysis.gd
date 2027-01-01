@@ -108,7 +108,11 @@ func _check_zones() -> String:
 	if ModelAnalysis.analyse(_model([ArrayMesh.new()]), []).zones_for(0.7).size() != 1: return "an empty mesh gives one neutral zone"
 	if ModelAnalysis.analyse(Node3D.new(), []).zones_for(0.7).size() != 1: return "an empty model gives one neutral zone"
 	# Wireframe or points shown in the viewer: the original mesh is analysed.
-	var red := _model([_box(Color.RED)])
+	var box := _box(Color.RED) as BoxMesh
+	var red_mesh := ArrayMesh.new() # view modes work on array meshes, as loaded from a GLB
+	red_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, box.get_mesh_arrays())
+	red_mesh.surface_set_material(0, box.material)
+	var red := _model([red_mesh])
 	ViewModes.new().apply(red, ViewModes.Mode.POINTS)
 	if _nearest(ModelAnalysis.analyse(red, []).zones_for(0.7), Color.RED) > 0.02: return "view modes must not change the analysis"
 	return ""
