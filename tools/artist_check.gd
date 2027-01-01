@@ -1,0 +1,175 @@
+extends SceneTree
+## Dev tool (needs a real display): checks the pixel artist buffers and writes before/after sheets.
+## Usage: godot --path . -s tools/artist_check.gd -- buffers
+##        godot --path . -s tools/artist_check.gd -- <model.glb> <out name> [sizes 36,64,96,256] [animation] [frames]
+## Sheets go to tests/out/artist/<out name>_<size>.png: direct render above, pixel artist below,
+## at native size. A model without the animation is shown as a turntable.
+
+const OUT_DIR := "res://tests/out/artist"
+const BACKGROUND := Color8(112, 120, 130)
+const VIEW := Vector2(800, 800)
+
+var _failures := 0
+
+
+## Report one check.
+func _expect(ok: bool, text: String) -> void:
+	print("ok      " if ok else "FAILED  ", text)
+	if not ok: _failures += 1
+
+
+## Quad facing +Z with a flat color or a texture.
+func _quad(color: Color, at: Vector3, texture: Texture2D = null) -> MeshInstance3D:
+	var material := StandardMaterial3D.new()
+	material.albedo_color = color
+	material.albedo_texture = texture
+	if texture != null: material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+	var quad := QuadMesh.new()
+	quad.size = Vector2(0.8, 0.8)
+	quad.material = material
+	var mi := MeshInstance3D.new()
+	mi.mesh = quad
+	mi.position = at
+	return mi
+
+
+## Known colors, depths, normals and a cutout texture through the whole chain.
+func _check_buffers() -> void:
+	var holes := Image.create(8, 8, false, Image.FORMAT_RGBA8)
+	holes.fill_rect(Rect2i(0, 0, 4, 8), Color.WHITE)
+	var model := Node3D.new()
+	var colors: Array[Color] = [Color8(200, 40, 30), Color8(30, 60, 20), Color8(90, 130, 220), Color8(250, 250, 250)]
+	var spots: Array[Vector3] = [Vector3(-0.5, 0.5, 0.0), Vector3(0.5, 0.5, -0.4), Vector3(-0.5, -0.5, 0.4), Vector3(0.5, -0.5, 0.0)]
+	for i in 4: model.add_child(_quad(colors[i], spots[i], ImageTexture.create_from_image(holes) if i == 3 else null))
+	root.add_child(model)
+	var analysis := ModelAnalysis.analyse(model, [])
+	var buffers := ArtistBuffers.new()
+	root.add_child(buffers)
+	buffers.bind_model(model, [], analysis)
+	var cam := Camera3D.new()
+	root.add_child(cam)
+	cam.position = Vector3(0, 0, 6)
+	cam.fov = rad_to_deg(2.0 * atan(1.0 / 6.0)) # the plane z = 0 is 2 units wide in the frame
+	var settings := ArtistSettings.new()
+	var frames := await buffers.render(cam, VIEW, null, &"", PackedFloat32Array([0.0, 0.0]), 64, settings, func() -> bool: return false)
+	_expect(frames.size() == 2, "two frames rendered (%s)" % buffers.last_error)
+	if frames.is_empty(): return
+	var frame := frames[0]
+	var zones := analysis.zones_for(settings.precision)
+	var cells: Array[Vector2i] = [Vector2i(16, 16), Vector2i(48, 16), Vector2i(15, 49), Vector2i(41, 48)]
+	for i in 4:
+		var at := cells[i].y * 64 + cells[i].x
+		var got := Oklab.to_srgb(frame.color[at])
+		var off := maxi(maxi(absi(got.r8 - colors[i].r8), absi(got.g8 - colors[i].g8)), absi(got.b8 - colors[i].b8))
+		_expect(off <= 2, "color %d: %s is %s" % [i, got.to_html(false), colors[i].to_html(false)])
+		_expect(zones[frame.zone[at]].distance_to(Oklab.from_srgb(colors[i])) < 0.02, "zone %d is its own color" % i)
+		_expect(frame.part[at] == 2 + i, "part %d, got %d" % [i, frame.part[at]])
+		_expect(is_equal_approx(frame.coverage[at], 1.0), "pixel %d covered" % i)
+		_expect(absf(frame.shade[at] - 0.56) < 0.03, "light on a surface facing the camera: %.3f" % frame.shade[at])
+	var wanted := 0.4 * analysis.scale
+	_expect(absf(frame.depth[cells[1].y * 64 + cells[1].x] - frame.depth[cells[0].y * 64 + cells[0].x] - wanted) < 0.01, "depth difference")
+	_expect(frame.coverage[48 * 64 + 56] == 0.0, "the cutout half is empty")
+	_expect(frame.coverage[32 * 64 + 32] < 0.5, "the gap between the quads is empty")
+	var same := frames[0].color == frames[1].color and frames[0].zone == frames[1].zone and frames[0].shade == frames[1].shade
+	_expect(same, "both frames are the same (no pass is one frame late)")
+	var again := await buffers.reduce_again(settings, func() -> bool: return false)
+	_expect(again.size() == 2 and again[0].color == frame.color and again[0].zone == frame.zone and again[0].shade == frame.shade and again[0].depth == frame.depth, "kept buffers give the same frame")
+	model.queue_free()
+
+
+## Draw a model at several sizes with the direct render above and the artist below.
+func _make_sheets(args: PackedStringArray) -> void:
+	var loaded := ModelLoader.load_glb(args[0])
+	if loaded.root == null:
+		print("skipped: ", loaded.error)
+		return
+	var viewer := Viewer.new()
+	root.add_child(viewer)
+	viewer.show_model(loaded)
+	var start := Time.get_ticks_msec()
+	var analysis := ModelAnalysis.analyse(loaded.root, loaded.skeletons)
+	var buffers := ArtistBuffers.new()
+	root.add_child(buffers)
+	buffers.bind_model(loaded.root, loaded.skeletons, analysis)
+	print("analysis and copies: %d ms" % (Time.get_ticks_msec() - start))
+	var direct := FrameRenderer.new()
+	root.add_child(direct)
+	direct.setup(viewer.get_world_3d())
+	var anim := StringName(args[3]) if args.size() > 3 else &""
+	var player: AnimationPlayer = loaded.anim_player
+	var use_anim := player != null and anim != &"" and player.has_animation(anim)
+	var count := int(args[4]) if args.size() > 4 else 8
+	var times := SpritesheetBuilder.times_for_count(player.get_animation(anim).length, count) if use_anim else PackedFloat32Array([0.0])
+	var sizes := args[2].split(",") if args.size() > 2 else PackedStringArray(["36", "64", "96", "256"])
+	var never := func() -> bool: return false
+	var bounds: AABB = loaded.bounds
+	viewer.camera.frame(Vector3.ZERO, bounds.size.length() * 0.5)
+	viewer.camera.fov = 25.0
+	var direction := Vector3(sin(0.6), 0.25, cos(0.6)).normalized()
+	viewer.camera.look_at_from_position(direction * bounds.size.length() * 2.4, Vector3.ZERO)
+	viewer.set_process(false)
+	for text in sizes:
+		var size := int(text)
+		var settings := ArtistSettings.new()
+		await _fit(viewer, direct, player if use_anim else null, anim, times, size)
+		direct.set_frame_size(size)
+		var before: Array[Image] = []
+		var data: Array[ArtistFrame] = []
+		start = Time.get_ticks_msec()
+		if use_anim:
+			data = await buffers.render(viewer.camera, VIEW, player, anim, times, size, settings, never)
+		else:
+			for i in count:
+				viewer.set_model_rotation(Vector3(0, i * 360.0 / count, 0))
+				data.append_array(await buffers.render(viewer.camera, VIEW, null, &"", times, size, settings, never))
+		var rendered := Time.get_ticks_msec()
+		var artist := PixelArtist.new(analysis.zones_for(settings.precision), settings, size)
+		artist.humanoid = analysis.humanoid
+		var after: Array[Image] = []
+		for frame in data: after.append(artist.draw(frame))
+		print("%s %d px: %d frames, render %d ms, draw %d ms (%s)" % [args[1], size, data.size(), rendered - start, Time.get_ticks_msec() - rendered, buffers.last_error])
+		if use_anim: before = await direct.render_frames(viewer.camera, VIEW, player, anim, times, never)
+		else:
+			for i in count:
+				viewer.set_model_rotation(Vector3(0, i * 360.0 / count, 0))
+				before.append_array(await direct.render_frames(viewer.camera, VIEW, null, &"", times, never))
+		viewer.set_model_rotation(Vector3.ZERO)
+		_save_pair(before, after, size, "%s/%s_%d.png" % [OUT_DIR, args[1], size])
+
+
+## Point the camera so the figure fills 90% of the frame over all poses.
+func _fit(viewer: Viewer, direct: FrameRenderer, player: AnimationPlayer, anim: StringName, times: PackedFloat32Array, _size: int) -> void:
+	var camera := viewer.camera
+	direct.set_frame_size(256)
+	for i in 4:
+		var frames := await direct.render_frames(camera, VIEW, player, anim, times, func() -> bool: return false)
+		if player == null:
+			for turn in [90, 180, 270]:
+				viewer.set_model_rotation(Vector3(0, turn, 0))
+				frames.append_array(await direct.render_frames(camera, VIEW, null, &"", times, func() -> bool: return false))
+			viewer.set_model_rotation(Vector3.ZERO)
+		var adjustment := FrameFit.adjustment(FrameFit.union_rect(frames), 256)
+		if adjustment.done: return
+		var distance := camera.global_position.length()
+		var pixel := 2.0 * distance * tan(deg_to_rad(camera.fov) * 0.5) / 256.0
+		camera.global_position += (camera.basis.x * adjustment.shift.x - camera.basis.y * adjustment.shift.y) * pixel + camera.basis.z * distance * (adjustment.scale - 1.0)
+
+
+## Save two rows of frames over the comparison background.
+func _save_pair(before: Array[Image], after: Array[Image], size: int, path: String) -> void:
+	var sheet := Image.create(size * maxi(before.size(), after.size()), size * 2, false, Image.FORMAT_RGBA8)
+	sheet.fill(BACKGROUND)
+	for row in 2:
+		var frames := before if row == 0 else after
+		for i in frames.size(): sheet.blend_rect(frames[i], Rect2i(0, 0, size, size), Vector2i(i * size, row * size))
+	sheet.save_png(path)
+
+
+func _init() -> void:
+	await process_frame
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(OUT_DIR))
+	var args := OS.get_cmdline_user_args()
+	if args.size() == 1 and args[0] == "buffers": await _check_buffers()
+	elif args.size() >= 2: await _make_sheets(args)
+	else: print("see the header of this file for the arguments")
+	quit(1 if _failures > 0 else 0)

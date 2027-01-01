@@ -4,6 +4,7 @@ extends RefCounted
 ## Depths are in normalized units (the largest side of the model is 1.9).
 
 const TILES := 5
+const SIGNATURE := 170 ## Written by the reduce shader in tile 3 (blue): a failed shader gives an image without it.
 const SHADE_RANGE := 2.0 ## Shade is stored as -2..2.
 const RELIEF_RANGE := 0.2
 const MARK_RANGE := 0.25
@@ -41,6 +42,12 @@ static func create(frame_size: int) -> ArtistFrame:
 	out.zone.resize(count)
 	out.color.resize(count)
 	return out
+
+
+## True when the image was really written by the reduce shader.
+static func is_valid(image: Image, frame_size: int) -> bool:
+	if image == null or image.is_empty() or image.get_size() != Vector2i(frame_size * TILES, frame_size): return false
+	return image.get_pixel(frame_size * 3, 0).b8 == SIGNATURE
 
 
 ## Read the image written by the reduce shader: five square tiles side by side.

@@ -185,3 +185,7 @@
 
 ## Pixel artist - Task 3
 - `scripts/pixel_artist.gd`: the drawing rules (silhouette, zones, tones, marks, lines at level changes, outer line) as pure functions on `scripts/artist_frame.gd`.
+
+## Pixel artist - Task 4
+- `scripts/artist_buffers.gd` and `shaders/artist_*.gdshader`: color, normal and depth + part buffers of hidden model copies in a private 3D world, reduced on the GPU to one small data image per frame. A failed shader or readback is reported, never ignored.
+- `tools/artist_check.gd`: checks the buffers with known values and writes before/after sheets with timings (needs a display).

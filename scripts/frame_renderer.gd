@@ -113,7 +113,7 @@ func _render_locked(source: Camera3D, view_size: Vector2, player: AnimationPlaye
 	_outline_material.set_shader_parameter("near_plane", _camera.near)
 	_outline_material.set_shader_parameter("far_plane", _camera.far)
 	var use_anim := is_instance_valid(player) and anim != &"" and player.has_animation(anim)
-	var saved := _save_player_state(player) if use_anim else {}
+	var saved := save_player_state(player) if use_anim else {}
 	if use_anim:
 		player.play(anim)
 		player.pause()
@@ -131,19 +131,19 @@ func _render_locked(source: Camera3D, view_size: Vector2, player: AnimationPlaye
 			break
 		img.convert(Image.FORMAT_RGBA8)
 		out.append(img)
-	if use_anim and is_instance_valid(player): _restore_player_state(player, saved)
+	if use_anim and is_instance_valid(player): restore_player_state(player, saved)
 	return out
 
 
 ## Remember what the player was doing so a render does not disturb it.
-func _save_player_state(player: AnimationPlayer) -> Dictionary:
+static func save_player_state(player: AnimationPlayer) -> Dictionary:
 	var anim := player.current_animation
 	var pos := player.current_animation_position if anim != "" else 0.0 # reading it without a current animation logs an error
 	return { "anim": anim, "pos": pos, "playing": player.is_playing() }
 
 
 ## Put the player back as it was before the render.
-func _restore_player_state(player: AnimationPlayer, saved: Dictionary) -> void:
+static func restore_player_state(player: AnimationPlayer, saved: Dictionary) -> void:
 	if saved.anim == "":
 		player.stop()
 		return

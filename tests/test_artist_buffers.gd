@@ -1,0 +1,122 @@
+extends SceneTree
+## Robustness tests of ArtistBuffers with a fake readback (no GPU needed). The shaders are
+## checked on a real display by tools/artist_check.gd.
+
+
+## ArtistBuffers without a GPU.
+class FakeBuffers extends ArtistBuffers:
+	var broken := false
+	var shader_failed := false
+	var grabs := 0
+
+	func _wait_for_draw() -> void:
+		await get_tree().process_frame
+
+	func _grab(viewport: SubViewport) -> Image:
+		grabs += 1
+		if broken: return null
+		var image := Image.create(viewport.size.x, viewport.size.y, false, Image.FORMAT_RGBA8)
+		image.fill(Color.WHITE if shader_failed else Color8(0, 0, ArtistFrame.SIGNATURE)) # a broken shader draws white
+		return image
+
+
+var _frames: Array[ArtistFrame] = []
+var _done := false
+
+
+## Run a render and keep its result.
+func _render(buffers: ArtistBuffers, cam: Camera3D, player: AnimationPlayer, cancelled: Callable) -> void:
+	_done = false
+	_frames = await buffers.render(cam, Vector2(100, 100), player, &"wave" if player != null else &"", PackedFloat32Array([0.0, 0.2, 0.4]), 32, ArtistSettings.new(), cancelled)
+	_done = true
+
+
+## Wait up to `frames` process frames for the render to finish.
+func _wait_done(frames: int) -> bool:
+	for i in frames:
+		if _done: return true
+		await process_frame
+	return _done
+
+
+## Run all checks; returns an error message, or "" when everything passes.
+func _run() -> String:
+	await process_frame
+	var never := func() -> bool: return false
+	var buffers := FakeBuffers.new()
+	root.add_child(buffers)
+	var cam := Camera3D.new()
+	root.add_child(cam)
+	cam.position = Vector3(0, 0, 5)
+	_render(buffers, cam, null, never)
+	if not await _wait_done(60) or not _frames.is_empty() or buffers.last_error == "": return "without a model: no frames and a message"
+	var rig: Dictionary = ModelLoader.load_glb("res://samples/rig.glb")
+	root.add_child(rig.root)
+	var analysis := ModelAnalysis.analyse(rig.root, rig.skeletons)
+	# Wireframe is on: the copies must use the original mesh.
+	var source: MeshInstance3D = ModelLoader.find_nodes(rig.root, &"MeshInstance3D")[0]
+	var original := source.mesh
+	ViewModes.new().apply(rig.root, ViewModes.Mode.WIREFRAME)
+	var shown := source.mesh
+	buffers.bind_model(rig.root, rig.skeletons, analysis)
+	var copies := buffers.get_copies()
+	if copies.size() != 1: return "one copy per mesh expected"
+	if copies[0].mesh.surface_get_array_len(0) != original.surface_get_array_len(0): return "the copy must come from the original mesh, not from the wireframe"
+	if copies[0].get_world_3d() == root.world_3d: return "copies live in their own world, unseen by the viewer"
+	# The originals are left as they were.
+	var skeleton: Skeleton3D = rig.skeletons[0]
+	var pose := skeleton.get_bone_pose(1)
+	var override := source.material_override
+	_render(buffers, cam, rig.anim_player, never)
+	if not await _wait_done(120): return "the render should finish"
+	if _frames.size() != 3 or _frames[0].size != 32: return "3 frames of 32 px expected, got %d (%s)" % [_frames.size(), buffers.last_error]
+	if buffers.last_error != "": return "no error expected: " + buffers.last_error
+	if source.mesh != shown or source.material_override != override or source.layers != 1: return "the viewer's mesh, material and layers must not change"
+	if rig.anim_player.is_playing(): return "a stopped player stays stopped"
+	if not skeleton.get_bone_pose(1).is_equal_approx(pose): return "bone poses must be back after the render"
+	# The copied skeleton follows the original pose.
+	skeleton.set_bone_pose_rotation(1, Quaternion(Vector3.RIGHT, 0.5))
+	buffers.sync_poses()
+	if not buffers.get_skeleton_copies()[0].get_bone_pose(1).is_equal_approx(skeleton.get_bone_pose(1)): return "the copied skeleton follows the original"
+	# Kept buffers can be reduced again without drawing the model.
+	if not buffers.has_kept_buffers(): return "small buffers are kept"
+	buffers.grabs = 0
+	var again := await buffers.reduce_again(ArtistSettings.new(), never)
+	if again.size() != 3 or buffers.grabs != 3: return "reducing again reads back one image per frame, got %d" % buffers.grabs
+	# Cancelled: empty result, and the next render works.
+	var calls := [0]
+	_render(buffers, cam, null, func() -> bool:
+		calls[0] += 1
+		return calls[0] > 2)
+	if not await _wait_done(120) or not _frames.is_empty() or buffers.last_error != "": return "a cancelled render returns nothing and is not an error"
+	if buffers.has_kept_buffers(): return "a cancelled render leaves no kept buffers"
+	# Broken readback: message, no frames.
+	buffers.broken = true
+	_render(buffers, cam, null, never)
+	if not await _wait_done(120) or not _frames.is_empty() or buffers.last_error == "": return "a failed readback must set last_error"
+	buffers.broken = false
+	buffers.shader_failed = true
+	_render(buffers, cam, null, never)
+	if not await _wait_done(120) or not _frames.is_empty() or buffers.last_error == "": return "an image not written by the reduce shader must set last_error"
+	buffers.shader_failed = false
+	# Model freed in the middle of a render.
+	_render(buffers, cam, rig.anim_player, never)
+	await process_frame
+	rig.root.free()
+	if not await _wait_done(120): return "a freed model must not block the renderer"
+	var plain: Dictionary = ModelLoader.load_glb("res://samples/static.glb")
+	root.add_child(plain.root)
+	buffers.bind_model(plain.root, [], ModelAnalysis.analyse(plain.root, []))
+	_render(buffers, cam, null, never)
+	if not await _wait_done(120) or _frames.size() != 3: return "the next model should render after a freed one"
+	return ""
+
+
+func _init() -> void:
+	var err: String = await _run()
+	if err != "":
+		push_error("TEST FAILED: " + err)
+		quit(1)
+		return
+	print("test_artist_buffers OK")
+	quit(0)
