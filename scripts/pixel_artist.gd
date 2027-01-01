@@ -69,6 +69,7 @@ var _cells := PackedInt32Array() ## Cells inside the figure.
 var _mask := PackedByteArray()
 var _head := PackedByteArray() ## Cells of a head with a face.
 var _keep_features := false ## The head is drawn with its real features.
+var _is_mask := false ## The face is a rigid mask: its panels get lines and marks like any surface.
 var _keep_head := false ## Small areas of the head are kept: its real features are drawn.
 var _source := PackedInt32Array() ## Cell to frame index.
 var _part := PackedInt32Array()
@@ -203,6 +204,7 @@ func _choose_zones(frame: ArtistFrame, face: Dictionary) -> void:
 		if simple and _head[cell]: zone = _head_zones[zone]
 		ids[cell] = _part[cell] * ZONE_STRIDE + zone
 	_keep_features = not face.is_empty() and not simple
+	_is_mask = _keep_features and face.mask
 	_keep_head = humanoid and _keep_features
 	if simple and not face.eyes.is_empty(): _clear_eye_band(ids, face)
 	if _beard >= 0 and not face.is_empty() and not face.steep: _grow_beard(frame, ids, face)
@@ -573,7 +575,7 @@ func _mark_overlaps(line: PackedInt32Array) -> void:
 	for cell in _cells:
 		for offset in _around:
 			var next := cell + offset
-			if not _mask[next] or (_head[cell] and _head[next]): continue # nothing across a face
+			if not _mask[next] or (_head[cell] and _head[next] and not _is_mask): continue # nothing across a face
 			var jump := _depth[cell] - _depth[next]
 			var other_part := _part[next] != _part[cell]
 			var other_zone := _zone[next] != _zone[cell]
@@ -583,9 +585,9 @@ func _mark_overlaps(line: PackedInt32Array) -> void:
 
 
 ## True for the cells of a face that get no marks and no level lines: the whole head when it is
-## drawn in a simple way, only its skin and beard when its real features are drawn.
+## drawn in a simple way, only its skin and beard when its real features are drawn, nothing on a mask.
 func _is_calm(cell: int) -> bool:
-	return _head[cell] == 1 and (not _keep_features or _zone[cell] == _skin or _zone[cell] == _beard)
+	return _head[cell] == 1 and not _is_mask and (not _keep_features or _zone[cell] == _skin or _zone[cell] == _beard)
 
 
 ## True when level lines may be drawn on a cell (hands and fingers have their own rule).

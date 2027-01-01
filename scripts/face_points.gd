@@ -169,6 +169,7 @@ func faces_for(frames: Array[ArtistFrame]) -> Array[Dictionary]:
 	var layouts := layout(out)
 	for i in out.size():
 		out[i].merge(layouts[i])
+		out[i].mask = has_wide_eyes
 		if has_wide_eyes: out[i].real = true # human marks would be wrong at any size
 	return out
 

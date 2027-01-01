@@ -238,3 +238,7 @@
 - Wide eyes of masks and robots come from the model at every size, not only from 128 px.
 - Face points dialog: "Automatic" forgets the saved choice, also "No face", and looks for the face again.
 - `tools/artist_check.gd`: variants with another precision render their own data (their colors were wrong); `ARTIST_CLOSE` and `ARTIST_NO_FACE` added.
+
+## Pixel artist - Lines on masks and robot heads
+- Faces with wide eyes count as rigid masks: horns, side vents and face panels get lines and marks even when they have the color of the "skin". Human faces are drawn as before.
+- On a mask, the colors of mouth and eyes are no longer forced on panels of another hue (red "fangs" beside the chin).

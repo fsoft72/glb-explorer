@@ -239,7 +239,7 @@ func _run() -> String:
 	# Nothing is left over from the frame drawn before, whatever its size.
 	var other := _frame(96, Rect2i(30, 30, 12, 9), ORANGE)
 	if artist.draw(other).get_data() != PixelArtist.new(_zones, _settings(), 96).draw(other).get_data(): return "a frame must not depend on the one drawn before"
-	for check: Callable in [_check_gloss, _check_light_valley, _check_own_zone_mark, _check_gem, _check_true_colors, _check_lines_on_patch, _check_packing]:
+	for check: Callable in [_check_gloss, _check_light_valley, _check_own_zone_mark, _check_gem, _check_true_colors, _check_lines_on_patch, _check_mask_lines, _check_mouth_colors, _check_packing]:
 		var error: String = check.call()
 		if error != "": return error
 	return _check_finger_line()
@@ -341,6 +341,40 @@ func _check_lines_on_patch() -> String:
 		var line := ModelAnalysis.ramp(_zones[GRAY], 7, false)[0].x
 		if not behind and _light(img, 41, 42) < line + 0.05: return "a crease does not cover a small patch"
 		if behind and _light(img, 40, 42) > line + 0.15: return "a patch far behind keeps its line"
+	return ""
+
+
+## A rigid mask shows its panels in the color of its skin, human skin stays calm.
+func _check_mask_lines() -> String:
+	var look := FaceLook.new()
+	look.skin = _zones[GRAY]
+	look.eyes = PackedVector3Array([_zones[GRAY]])
+	var at := Vector3(50.0, 50.0, 1.0)
+	for is_mask: bool in [true, false]:
+		var frame := _frame(128, Rect2i(20, 20, 60, 60))
+		for x in range(35, 65): frame.fold[50 * 128 + x] = 0.8
+		var face := { "real": true, "mask": is_mask, "steep": false, "eyes": [], "center": at, "radius": 50.0, "width": 4.0, "mouth0": at, "mouth1": at }
+		var img := PixelArtist.new(_zones, _settings({"outer": false}), 128, look).draw(frame, face)
+		if (_light(img, 50, 50) < _light(img, 50, 45) - 0.05) != is_mask: return "creases on a face are drawn only on a mask (%s)" % is_mask
+	return ""
+
+
+## The few colors of a mouth are not forced on a panel of another color beside it.
+func _check_mouth_colors() -> String:
+	var look := FaceLook.new()
+	look.skin = _zones[GRAY]
+	look.eyes = PackedVector3Array([_zones[GRAY]])
+	look.mouth = PackedVector3Array([_zones[ORANGE]])
+	var frame := _frame(128, Rect2i(20, 20, 60, 60))
+	for x in range(44, 48): frame.color[60 * 128 + x] = _zones[GRAY] - Vector3(0.25, 0.0, 0.0)
+	for x in range(50, 54): frame.color[60 * 128 + x] = _zones[ORANGE]
+	var face := { "real": true, "mask": true, "steep": false, "eyes": ["a"], "center": Vector3(50, 50, 1), "radius": 50.0, "width": 4.0 }
+	for key: String in ["eye_a", "eye_a0", "eye_a1", "brow_a0", "brow_a1"]: face[key] = Vector3(40, 35, 1)
+	face.mouth0 = Vector3(43, 60, 1)
+	face.mouth1 = Vector3(55, 60, 1)
+	var img := PixelArtist.new(_zones, _settings({"outer": false, "inner": ArtistSettings.Inner.NONE}), 128, look).draw(frame, face)
+	if _saturation(img, 52, 60) < 0.3: return "the mouth keeps its color"
+	if _saturation(img, 45, 60) > 0.25: return "a dark panel beside the mouth does not turn into lips"
 	return ""
 
 

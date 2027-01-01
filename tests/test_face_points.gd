@@ -482,6 +482,8 @@ func _check_wide_eyes() -> String:
 	if _points().faces_for(frames)[0].real: return "human eyes are marks at 128 px"
 	for size: int in [128, 64, 36]:
 		frames = [_head(size)]
+		if not _points().with_eyes(scales[1]).faces_for(frames)[0].mask: return "wide eyes make a mask"
+		if _points().faces_for(frames)[0].mask: return "human eyes make no mask"
 		if not _points().with_eyes(scales[1]).faces_for(frames)[0].real: return "mask eyes come from the model at %d px" % size
 	return ""
 

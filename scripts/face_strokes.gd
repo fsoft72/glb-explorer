@@ -21,6 +21,7 @@ const SOFT_SIGMA := 1.3
 const FEATURE_WEIGHTS := Vector3(1.0, 1.6, 1.6)
 const PLAIN_EYE := 0.05 ## Color distance from the skin below which nothing is drawn.
 const PLAIN_MOUTH := 0.03
+const OTHER_HUE := 0.08 ## On a mask, a feature color this far in hue from the texture is not used.
 const TYPICAL_EYE := 4.6 ## Eye width the pixel margins of the real features were tuned for.
 
 var drawn := PackedByteArray() ## Per cell: what was drawn there.
@@ -33,6 +34,7 @@ var _head: PackedByteArray
 var _source: PackedInt32Array
 var _skin_ramp: PackedVector3Array
 var _hair_line := EYE_DARK
+var _is_mask := false ## The face being drawn is a rigid mask, see FacePoints.has_wide_eyes.
 var _look: FaceLook
 
 
@@ -144,6 +146,7 @@ func _place_eyes(wanted: Vector2i, side: int, gap: int, has_near: bool, has_far:
 ## The features of the model's texture: sharpened towards dark, reduced to a few face colors.
 func _draw_real(frame: ArtistFrame, face: Dictionary, eyes: Array, tones: PackedInt32Array) -> void:
 	var unit: float = maxf(face.width / TYPICAL_EYE, 1.0)
+	_is_mask = face.mask
 	var white := _look.eyes[0]
 	for color in _look.eyes: if color.x > white.x: white = color
 	for eye: String in eyes:
@@ -190,8 +193,14 @@ func _snap_box(frame: ArtistFrame, box: Rect2, palette: PackedVector3Array, plai
 		for wanted in palette:
 			if ((color - wanted) * FEATURE_WEIGHTS).length_squared() < ((color - best) * FEATURE_WEIGHTS).length_squared(): best = wanted
 		if ((best - _look.skin) * FEATURE_WEIGHTS).length() < plain: continue
+		if _is_mask and _hue_distance(best, frame.color[_source[cell]]) > OTHER_HUE: continue
 		out[cell] = _lit(best, tones[cell])
 		drawn[cell] = kind
+
+
+## Distance of two colors without their lightness.
+static func _hue_distance(a: Vector3, b: Vector3) -> float:
+	return Vector2(a.y - b.y, a.z - b.z).length()
 
 
 ## Eye white: clearly less colored than the skin and not darker, inside the eye opening.
