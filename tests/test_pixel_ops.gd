@@ -40,6 +40,9 @@ func _run() -> String:
 	cleaned = PixelOps.cleanup(speck, 5, 3, keep_two)
 	if not cleaned.has(2) or cleaned.has(3): return "a speck that `keep` accepts must stay"
 	if PixelOps.cleanup(_grid(["...", ".1.", "..."]), 3, 5, merge_all)[4] != 1: return "an area without neighbours stays"
+	# With a stride, areas stay inside their group: 11 (group 1) never joins 20 or 21 (group 2).
+	var grouped := PixelOps.cleanup(PackedInt32Array([20, 21, 20, 11, 20, 20]), 6, 2, merge_all, 10)
+	if grouped != PackedInt32Array([20, 20, 20, 11, 20, 20]): return "cleanup must stay inside the group: %s" % grouped
 	# Hysteresis: a weak stretch needs a strong cell, and enough length.
 	var values := PackedFloat32Array([0.5, 0.5, 0.9, 0.0, 0.5, 0.5, 0.5, 0.0, 0.9])
 	var kept := PixelOps.hysteresis(values, 9, 0.8, 0.4, 2)

@@ -56,8 +56,9 @@ static func neighbours(cell: int, width: int, count: int, diagonal: bool) -> Pac
 
 
 ## Copy of `ids` where areas smaller than `min_area` took the id of the neighbour they touch
-## most. `keep.call(id, neighbour_id, area) -> bool` can save an area.
-static func cleanup(ids: PackedInt32Array, width: int, min_area: int, keep: Callable) -> PackedInt32Array:
+## most. `keep.call(id, neighbour_id, area) -> bool` can save an area. With `stride`, an area only
+## joins neighbours whose id / stride equals its own (ids built as group * stride + value).
+static func cleanup(ids: PackedInt32Array, width: int, min_area: int, keep: Callable, stride: int = 0) -> PackedInt32Array:
 	var out := ids.duplicate()
 	for i in CLEANUP_ROUNDS:
 		var areas := label(out, width, false)
@@ -66,7 +67,7 @@ static func cleanup(ids: PackedInt32Array, width: int, min_area: int, keep: Call
 			if areas.sizes[area] >= min_area: continue
 			var cells: PackedInt32Array = areas.cells.slice(areas.starts[area], areas.starts[area] + areas.sizes[area])
 			var id := out[cells[0]]
-			var other := _most_touched(out, width, cells, id)
+			var other := _most_touched(out, width, cells, id, stride)
 			if other < 0 or keep.call(id, other, cells.size()): continue
 			for cell in cells: out[cell] = other
 			changed = true
@@ -76,12 +77,13 @@ static func cleanup(ids: PackedInt32Array, width: int, min_area: int, keep: Call
 
 ## Id touched by the most border cells of an area, or -1 when it touches nothing.
 ## Equal counts are settled by the lower id, so the result never depends on order.
-static func _most_touched(ids: PackedInt32Array, width: int, cells: PackedInt32Array, id: int) -> int:
+static func _most_touched(ids: PackedInt32Array, width: int, cells: PackedInt32Array, id: int, stride: int) -> int:
 	var seen := {}
 	var votes := {}
 	for cell in cells:
 		for next in neighbours(cell, width, ids.size(), false):
 			if ids[next] < 0 or ids[next] == id or seen.has(next): continue
+			if stride > 0 and ids[next] / stride != id / stride: continue
 			seen[next] = true
 			votes[ids[next]] = votes.get(ids[next], 0) + 1
 	var best := -1

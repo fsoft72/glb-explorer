@@ -182,3 +182,6 @@
 ## Pixel artist - Task 2
 - `scripts/model_analysis.gd`: body part of every bone (by name for a person, by bone chain otherwise), color zones sampled from the model surface, hue-shifted tone ramps.
 - `scripts/pixel_ops.gd`, `scripts/oklab.gd`, `scripts/artist_settings.gd`: grid operations, color conversion, settings and values by frame size.
+
+## Pixel artist - Task 3
+- `scripts/pixel_artist.gd`: the drawing rules (silhouette, zones, tones, marks, lines at level changes, outer line) as pure functions on `scripts/artist_frame.gd`.
