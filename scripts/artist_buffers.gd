@@ -15,6 +15,9 @@ const KEEP_LIMIT_BYTES := 256 * 1024 * 1024
 const DEPTH_ROOM := 1.5 ## Stored depth covers this many model radii, so moving limbs fit.
 const FULL_OCCLUSION := 0.10 ## Normalized depth below the surroundings that gives full occlusion.
 const BIG_FROM := 192
+const FACE_VIEW_SIZE := 800
+const FACE_FOV := 10.0
+const FACE_ROOM := 1.15 ## Size of the head view relative to the head.
 const SHADER_ZONES := 25 ## Size of the zone array in the shaders.
 const NO_IMAGE := "The pixel artist could not read its buffers on this display"
 const NO_MODEL := "No model to draw"
@@ -37,6 +40,8 @@ var _bounds := AABB()
 var _skeletons: Array = []
 var _skeleton_copies: Array[Skeleton3D] = []
 var _humanoid: Array[bool] = [] ## Per skeleton.
+var _head_skeleton := -1 ## Skeleton and bone that carry the face points; -1 = the model itself.
+var _head_bone := -1
 var _sources: Array[MeshInstance3D] = []
 var _copies: Array[MeshInstance3D] = []
 var _materials: Array[ShaderMaterial] = []
@@ -89,6 +94,7 @@ func bind_model(root: Node3D, skeletons: Array, analysis: ModelAnalysis) -> void
 	for skeleton: Skeleton3D in skeletons:
 		_skeleton_copies.append(_copy_skeleton(skeleton))
 		_humanoid.append(ModelAnalysis.is_humanoid(skeleton))
+	_find_head_bone()
 	var surface_part := ModelAnalysis.FIRST_CHAIN_PART
 	for node in ModelLoader.find_nodes(root, &"MeshInstance3D"):
 		var source := node as MeshInstance3D
@@ -148,8 +154,161 @@ func reduce_again(settings: ArtistSettings, is_cancelled: Callable) -> Array[Art
 			out.clear()
 			break
 		out.append(ArtistFrame.decode(image, _kept_size, entry.depth_span, entry.pixel))
+		out[-1].place_like(entry.view)
 	_busy = false
 	return out
+
+
+## Front view of the head in the rest pose, for finding and choosing face points. `turn` = degrees
+## around the vertical axis; `zoom` = Rect2 in the unit square of the full view to show. Null on
+## failure or when there is no model. The kept buffers stay valid.
+func render_face(turn: float = 0.0, zoom: Rect2 = Rect2(0, 0, 1, 1)) -> FaceView:
+	if not await _acquire(func() -> bool: return false): return null
+	var view: FaceView = null
+	if await _take_rest_pose(): view = await _render_face_locked(turn, zoom)
+	_busy = false
+	return view
+
+
+## View straight at a face given by its points, for reading its colors. Null on failure.
+func render_points(points: FacePoints) -> FaceView:
+	if not await _acquire(func() -> bool: return false): return null
+	var view: FaceView = null
+	if await _take_rest_pose():
+		var seen := points.transformed(_anchor())
+		var eyes := (seen.eye_a + seen.eye_b) * 0.5
+		var right := (seen.eye_b - seen.eye_a).normalized()
+		var up := eyes - (seen.mouth0 + seen.mouth1) * 0.5
+		up = (up - right * up.dot(right)).normalized()
+		if right != Vector3.ZERO and up != Vector3.ZERO:
+			view = await _draw_face_view(Basis(right, up, right.cross(up)), eyes, seen.eye_a.distance_to(seen.eye_b) * FacePoints.HEAD_RADIUS * FACE_ROOM, _model_radius())
+	_busy = false
+	return view
+
+
+## Put the copies in the rest pose of the model. False when there is nothing to draw.
+func _take_rest_pose() -> bool:
+	if not is_instance_valid(_root) or _copies.is_empty(): return false
+	sync_poses()
+	for copy in _skeleton_copies: copy.reset_bone_poses()
+	await get_tree().process_frame # lets the copied skeletons update
+	return is_instance_valid(_root)
+
+
+## Half the diagonal of the model, in world units.
+func _model_radius() -> float:
+	return maxf((_root.global_transform.basis * _bounds.size).length() * 0.5, 0.001)
+
+
+## Two draws: the whole figure to find the head, then the head alone.
+func _render_face_locked(turn: float, zoom: Rect2) -> FaceView:
+	var axes := _front_axes().rotated(_front_axes().y, deg_to_rad(turn))
+	var radius := _model_radius()
+	var center := _root.global_transform * _bounds.get_center()
+	var view := await _draw_face_view(axes, center, radius, radius)
+	if view == null or not is_instance_valid(_root): return null
+	if _has_head_part():
+		var head := _head_box(view)
+		if head.has_area():
+			var middle := view.size * 0.5
+			center += (axes.x * (head.get_center().x - middle) - axes.y * (head.get_center().y - middle)) * radius / middle
+			radius *= maxf(head.size.x, head.size.y) / view.size * FACE_ROOM
+	if zoom != Rect2(0, 0, 1, 1):
+		var shift := (zoom.get_center() - Vector2(0.5, 0.5)) * 2.0 * radius
+		center += axes.x * shift.x - axes.y * shift.y
+		radius *= maxf(zoom.size.x, 0.001)
+	return await _draw_face_view(axes, center, radius, _model_radius())
+
+
+## Draw the color and depth of a square view of half side `reach` around `center`.
+func _draw_face_view(axes: Basis, center: Vector3, reach: float, model_radius: float) -> FaceView:
+	var view := FaceView.new()
+	view.size = FACE_VIEW_SIZE
+	view.lens = tan(deg_to_rad(FACE_FOV) * 0.5)
+	var distance := maxf(reach / view.lens, model_radius * 2.5)
+	view.lens = reach / distance
+	view.camera = Transform3D(axes, center + axes.z * distance)
+	view.anchor = _anchor()
+	view.has_head_part = _has_head_part()
+	view.depth_start = distance - model_radius * 2.0
+	view.depth_span = model_radius * 4.0
+	_aim(view.camera, maxf(distance * 0.01, 0.001), distance + model_radius * 4.0, rad_to_deg(2.0 * atan(view.lens)))
+	_set_depth_range(view.depth_start, view.depth_span)
+	for viewport in _passes:
+		viewport.size = Vector2i.ONE * FACE_VIEW_SIZE
+		viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
+	await _wait_for_draw()
+	view.color = _grab(_passes[0])
+	view.data = _grab(_passes[2])
+	return view if _is_usable(view.color) and _is_usable(view.data) else null
+
+
+## Box of the head part in a front view, empty when it is not visible.
+func _head_box(view: FaceView) -> Rect2:
+	var box := Rect2()
+	for y in range(0, view.size, 2):
+		for x in range(0, view.size, 2):
+			var at := Vector2(x, y)
+			if not view.is_covered(at) or view.part_at(at) != ModelAnalysis.Part.HEAD: continue
+			box = box.expand(at) if box.position != Vector2.ZERO else Rect2(at, Vector2.ONE)
+	return box
+
+
+## Axes of a camera in front of the model: x = right in the picture, y = up, z = towards the camera.
+## A person faces away from the line between left and right limbs; other models face +Z.
+func _front_axes() -> Basis:
+	for i in _skeletons.size():
+		if not _humanoid[i]: continue
+		var left := _part_center(i, [ModelAnalysis.Part.LEFT_HAND, ModelAnalysis.Part.LEFT_FOOT])
+		var right := _part_center(i, [ModelAnalysis.Part.RIGHT_HAND, ModelAnalysis.Part.RIGHT_FOOT])
+		var feet := _part_center(i, [ModelAnalysis.Part.LEFT_FOOT, ModelAnalysis.Part.RIGHT_FOOT])
+		var up := (_part_center(i, [ModelAnalysis.Part.HEAD]) - feet).normalized()
+		var across := left - right
+		across = (across - up * across.dot(up)).normalized()
+		if up != Vector3.ZERO and across != Vector3.ZERO: return Basis(across, up, across.cross(up))
+	var turned := _root.global_transform.basis.orthonormalized()
+	for forward: Vector3 in [turned.z, -turned.y, turned.y]: # models that were stood up by hand face along another axis
+		var level := Vector3(forward.x, 0.0, forward.z)
+		if level.length() > 0.5: return Basis(Vector3.UP.cross(level.normalized()), Vector3.UP, level.normalized())
+	return Basis.IDENTITY
+
+
+## Mean position (world) of the bones of some parts.
+func _part_center(skeleton_index: int, parts: Array) -> Vector3:
+	var copy := _skeleton_copies[skeleton_index]
+	var sum := Vector3.ZERO
+	var count := 0
+	for bone in copy.get_bone_count():
+		if not parts.has(_analysis.bone_parts[skeleton_index][bone]): continue
+		sum += copy.global_transform * copy.get_bone_global_pose(bone).origin
+		count += 1
+	return sum / maxi(count, 1)
+
+
+## True when the part ids mark the head.
+func _has_head_part() -> bool:
+	return _humanoid.has(true)
+
+
+## Current transform (world) the face points are relative to.
+func _anchor() -> Transform3D:
+	if _head_skeleton < 0: return _root.global_transform
+	var copy := _skeleton_copies[_head_skeleton]
+	return copy.global_transform * copy.get_bone_global_pose(_head_bone)
+
+
+## Find the head bone: the first one below the neck of a person, or any bone called head.
+func _find_head_bone() -> void:
+	_head_skeleton = -1
+	_head_bone = -1
+	for i in _skeletons.size():
+		var skeleton := _skeletons[i] as Skeleton3D
+		for bone in ModelAnalysis.parents_first(skeleton):
+			if ModelAnalysis.part_for_bone(skeleton.get_bone_name(bone)) != ModelAnalysis.Part.HEAD: continue
+			if not skeleton.get_bone_name(bone).to_lower().contains("head"): continue
+			_head_skeleton = i
+			_head_bone = bone
+			return
 
 
 ## Scale of each exaggerated body part (part id to factor) at a frame size.
@@ -360,14 +519,19 @@ func _render_locked(source: Camera3D, view_size: Vector2, player: AnimationPlaye
 		await get_tree().process_frame # lets the copied skeletons update
 		for viewport in _all_viewports(): viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
 		await _wait_for_draw()
+		if not is_instance_valid(_root): # the model was closed while drawing
+			out.clear()
+			break
 		var image := _grab(_reduce)
 		var full: Array = _passes.map(_grab) if keep else []
 		if not ArtistFrame.is_valid(image, size) or not full.all(_is_usable):
 			last_error = NO_IMAGE
 			out.clear()
 			break
+		var view := { "anchor": _cameras[0].global_transform.affine_inverse() * _anchor(), "lens": tan(deg_to_rad(_cameras[0].fov) * 0.5), "depth_start": depth.start, "depth_scale": _analysis.scale }
 		out.append(ArtistFrame.decode(image, size, span, pixel))
-		if keep: _kept.append({ "images": full, "depth_span": span, "pixel": pixel })
+		out[-1].place_like(view)
+		if keep: _kept.append({ "images": full, "depth_span": span, "pixel": pixel, "view": view })
 	_kept_size = size
 	if use_anim and is_instance_valid(player): FrameRenderer.restore_player_state(player, saved)
 	return out
@@ -385,21 +549,31 @@ static func _buffer_bytes(size: int) -> int:
 
 
 ## Copy the source view to the pass cameras and set the depth range around the model.
-## Returns { middle: view distance of the model center, span: stored depth range }, in world units.
+## Returns { middle: view distance of the model center, start and span: stored depth range }, in world units.
 func _place_cameras(source: Camera3D, view_size: Vector2) -> Dictionary:
 	var fov := FrameRenderer.square_fov(source.fov, view_size)
 	var center := _root.global_transform * _bounds.get_center()
 	var radius := maxf(_bounds.size.length() * 0.5 * DEPTH_ROOM, 0.001)
 	var middle := maxf(-(source.global_transform.affine_inverse() * center).z, 0.001)
+	_aim(source.global_transform, source.near, source.far, fov)
+	_set_depth_range(middle - radius, radius * 2.0)
+	return { "middle": middle, "start": middle - radius, "span": radius * 2.0 }
+
+
+## Place the three pass cameras.
+func _aim(at: Transform3D, near: float, far: float, fov: float) -> void:
 	for camera in _cameras:
-		camera.global_transform = source.global_transform
-		camera.near = source.near
-		camera.far = source.far
+		camera.global_transform = at
+		camera.near = near
+		camera.far = far
 		camera.fov = fov
+
+
+## View distances stored as depth 0 and 1.
+func _set_depth_range(start: float, span: float) -> void:
 	for material in _materials:
-		material.set_shader_parameter("depth_start", middle - radius)
-		material.set_shader_parameter("depth_span", radius * 2.0)
-	return { "middle": middle, "span": radius * 2.0 }
+		material.set_shader_parameter("depth_start", start)
+		material.set_shader_parameter("depth_span", span)
 
 
 ## Set the sizes and the parameters of the canvas passes.

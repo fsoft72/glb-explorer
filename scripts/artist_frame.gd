@@ -13,6 +13,10 @@ const DEFAULT_FILL := 0.9 ## Share of the frame filled by the model, for the def
 
 var size := 0
 var pixel_size := 0.0 ## Side of a pixel in normalized units, at the middle of the model.
+var anchor := Transform3D.IDENTITY ## Head bone (or model) to view space, for the face points.
+var lens := 0.0 ## Tangent of half the field of view.
+var depth_start := 0.0 ## View distance (world units) stored as depth 0.
+var depth_scale := 1.0 ## World units to normalized units.
 var coverage := PackedFloat32Array() ## Share of the pixel covered by the model, 0..1.
 var thin := PackedFloat32Array() ## Share covered by hands and arms.
 var depth := PackedFloat32Array()
@@ -42,6 +46,26 @@ static func create(frame_size: int) -> ArtistFrame:
 	out.zone.resize(count)
 	out.color.resize(count)
 	return out
+
+
+## Place of a point given relative to the anchor: x and y in pixels, z = depth as in `depth`.
+func project(point: Vector3) -> Vector3:
+	return project_view(anchor * point)
+
+
+## Same for a point in view space.
+func project_view(seen: Vector3) -> Vector3:
+	var distance := maxf(-seen.z, 0.0001)
+	var reach := maxf(distance * lens, 0.0001)
+	return Vector3((seen.x / reach + 1.0) * 0.5 * size, (1.0 - seen.y / reach) * 0.5 * size, (distance - depth_start) * depth_scale)
+
+
+## Take over the camera and head position of another frame.
+func place_like(view: Dictionary) -> void:
+	anchor = view.anchor
+	lens = view.lens
+	depth_start = view.depth_start
+	depth_scale = view.depth_scale
 
 
 ## Box of the pixels that are at least half covered.

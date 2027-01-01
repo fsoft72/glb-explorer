@@ -197,3 +197,9 @@
 
 ## Pixel artist - Task 6
 - "Exaggerate proportions": head, hands and feet of a person are drawn larger at small sizes (only on the hidden copy). Changing size or proportions fits the camera again unless it was moved by hand.
+
+## Pixel artist - Task 7
+- Face points: eyes, brows and mouth are placed on the head and drawn in every frame. Below 192 px as minimal marks, from 192 px (or on big heads) from the model's own texture. The layout of the face is decided once per stretch of animation, so eyes never blink.
+- "Face points..." opens a front view of the head where the eyes and the mouth can be clicked. The choice is saved per model file (content hash) in `user://face_points`.
+- The color reducer can reserve colors: the eyes survive a very small palette. Without reserved colors its result is unchanged.
+- New: `scripts/face_points.gd`, `face_points_dialog.gd`, `face_view.gd`, `face_look.gd`, `face_strokes.gd`.

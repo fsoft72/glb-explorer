@@ -50,6 +50,52 @@ func _artist_data(size: int, count: int) -> Array[ArtistFrame]:
 	return out
 
 
+## Face points: state shown, redraw after a choice, memory per file, reserved eye color.
+func _check_face(tab: ExportTab) -> String:
+	FacePoints.folder = "user://test_tab_face_points"
+	if tab.face_button.disabled or tab.face_label.text != "not found": return "a model without a face says so: " + tab.face_label.text
+	var data := _artist_data(64, 2)
+	for frame in data: # camera 10 units away, the square is 0.95 units wide
+		frame.lens = 0.095
+		frame.depth_start = 8.9
+		frame.anchor = Transform3D(Basis.IDENTITY, Vector3(0.0, 0.0, -10.0))
+		frame.color.fill(Vector3(0.7, 0.05, 0.07))
+	tab.set_artist_frames(data)
+	await tab.wait_drawing()
+	var before: PackedByteArray = tab.sheet.get_data()
+	var look := FaceLook.new()
+	look.skin = tab._analysis.zones_for(tab.settings.precision)[0]
+	look.head = PackedVector3Array([look.skin])
+	look.eyes = PackedVector3Array([look.skin, Vector3(0.2, 0.0, 0.0)])
+	var points := FacePoints.from_clicks(Vector3(-0.1, 0.1, 0.1), Vector3(0.1, 0.1, 0.1))
+	var gen: int = tab.generation
+	tab.use_face(points, look, true)
+	await tab.wait_drawing()
+	if tab.face_label.text != "set by hand": return "the state of the face is shown"
+	if tab.sheet.get_data() == before: return "a chosen face is drawn"
+	if tab.generation != gen: return "a chosen face needs no new render"
+	if FacePoints.load_for(tab.get_model_hash()) == null: return "the choice is remembered for the file"
+	tab.palette_spin.value = 3
+	tab.palette_check.button_pressed = true
+	await tab.wait_palette()
+	if not tab.palette.has(Oklab.to_srgb(FaceStrokes.EYE_DARK)) and not tab.palette.has(_as_bytes(Oklab.to_srgb(FaceStrokes.EYE_DARK))): return "the eyes survive the color reducer: %s" % tab.palette
+	tab.palette_check.button_pressed = false
+	tab.remove_face()
+	await tab.wait_drawing()
+	if tab.face_label.text != "none" or tab.sheet.get_data() != before: return "No face removes the strokes"
+	if not FacePoints.is_refused(tab.get_model_hash()): return "No face is remembered"
+	_choose_drawing(tab, ExportTab.DRAW_DIRECT)
+	if not tab.face_button.disabled: return "face points are for the pixel artist"
+	_choose_drawing(tab, ExportTab.DRAW_ARTIST)
+	FacePoints.forget(tab.get_model_hash())
+	return ""
+
+
+## Color with 8-bit channels.
+func _as_bytes(color: Color) -> Color:
+	return Color8(color.r8, color.g8, color.b8)
+
+
 ## Pixel artist mode: redraws without rendering, outline section, reducer, errors.
 func _check_artist(main: Control, tab: ExportTab) -> String:
 	main.open_file("res://samples/rig.glb")
@@ -108,6 +154,8 @@ func _check_artist(main: Control, tab: ExportTab) -> String:
 	await tab.wait_palette()
 	if tab.palette.is_empty() or _distinct_colors(tab.sheet) > 3: return "a redraw keeps the reducer on"
 	tab.palette_check.button_pressed = false
+	var face_error := await _check_face(tab)
+	if face_error != "": return face_error
 	# Extreme sizes.
 	for size in [16, 512]:
 		tab.size_spin.value = size

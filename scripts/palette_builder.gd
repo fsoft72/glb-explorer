@@ -67,7 +67,8 @@ func add_frame(frame: Image) -> void:
 
 ## Build the palette (diverse selection in Oklab, see _diverse_boxes). At most `count` colors, clamped to 1..256, fewer when
 ## the frames hold fewer distinct color buckets; empty when nothing was added. Sorted by lightness.
-func build(count: int) -> PackedColorArray:
+## `reserved` colors (the eyes of a face) are always in the palette, as they are.
+func build(count: int, reserved: PackedColorArray = PackedColorArray()) -> PackedColorArray:
 	var wanted := clampi(count, MIN_COLORS, MAX_COLORS)
 	var buckets := PackedInt32Array()
 	for key in BUCKET_COUNT:
@@ -79,8 +80,10 @@ func build(count: int) -> PackedColorArray:
 	if buckets.is_empty(): return _palette
 	var lab := PackedVector3Array()
 	for key in buckets: lab.append(_scaled_lab(_bucket_color(key)))
-	var boxes := _diverse_boxes(buckets, lab, wanted)
+	var fixed := reserved.slice(0, wanted)
+	var boxes := _diverse_boxes(buckets, lab, wanted, fixed)
 	var colors: Array[Color] = []
+	for color in fixed: colors.append(color)
 	for box in boxes: colors.append(_box_color(box, buckets))
 	colors.sort_custom(func(a: Color, b: Color): return _to_oklab(a).x < _to_oklab(b).x)
 	for color in colors:
@@ -156,8 +159,8 @@ func _nearest(key: int) -> int:
 ## Diverse palette: start from the most frequent color, then repeatedly add the bucket that is far
 ## from every chosen color (distance^2 times a damped weight, so tiny noise does not win but a
 ## small distinct patch like skin does). Every bucket then joins its nearest chosen color.
-## Returns the buckets of each cluster.
-func _diverse_boxes(buckets: PackedInt32Array, lab: PackedVector3Array, wanted: int) -> Array[PackedInt32Array]:
+## With `fixed` colors those are chosen first. Returns the buckets of each other cluster.
+func _diverse_boxes(buckets: PackedInt32Array, lab: PackedVector3Array, wanted: int, fixed: PackedColorArray) -> Array[PackedInt32Array]:
 	var n := buckets.size()
 	var damped := PackedFloat64Array()
 	damped.resize(n)
@@ -165,11 +168,15 @@ func _diverse_boxes(buckets: PackedInt32Array, lab: PackedVector3Array, wanted: 
 	for i in n:
 		damped[i] = pow(_weight[buckets[i]], SEED_WEIGHT_EXPONENT)
 		if _weight[buckets[i]] > _weight[buckets[first]]: first = i
-	var centers := PackedVector3Array([lab[first]])
+	var centers := PackedVector3Array()
+	for color in fixed: centers.append(_scaled_lab(color))
+	if centers.is_empty(): centers.append(lab[first])
 	var nearest := PackedFloat64Array()
 	nearest.resize(n)
-	for i in n: nearest[i] = lab[i].distance_squared_to(lab[first])
-	while centers.size() < mini(wanted, n):
+	nearest.fill(INF)
+	for center in centers:
+		for i in n: nearest[i] = minf(nearest[i], lab[i].distance_squared_to(center))
+	while centers.size() < (wanted if not fixed.is_empty() else mini(wanted, n)):
 		var best := -1
 		var best_score := 0.0
 		for i in n:
@@ -192,7 +199,7 @@ func _diverse_boxes(buckets: PackedInt32Array, lab: PackedVector3Array, wanted: 
 				best_center = c
 		clusters[best_center].append(i)
 	var result: Array[PackedInt32Array] = []
-	for cluster in clusters:
+	for cluster in clusters.slice(fixed.size()):
 		if not cluster.is_empty(): result.append(cluster)
 	return result
 

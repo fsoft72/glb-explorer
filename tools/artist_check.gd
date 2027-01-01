@@ -2,6 +2,7 @@ extends SceneTree
 ## Dev tool (needs a real display): checks the pixel artist buffers and writes before/after sheets.
 ## Usage: godot --path . -s tools/artist_check.gd -- buffers
 ##        godot --path . -s tools/artist_check.gd -- <model.glb> <out name> [sizes 36,64,96,256] [animation] [frames]
+## ARTIST_FACES=<folder> uses the face points saved there instead of the user's own.
 ## Sheets go to tests/out/artist/<out name>_<size>.png: direct render above, pixel artist below,
 ## at native size. A model without the animation is shown as a turntable.
 
@@ -92,6 +93,12 @@ func _make_sheets(args: PackedStringArray) -> void:
 	root.add_child(buffers)
 	buffers.bind_model(loaded.root, loaded.skeletons, analysis)
 	print("analysis and copies: %d ms" % (Time.get_ticks_msec() - start))
+	var points := FacePoints.load_for(FileAccess.get_sha256(args[0]))
+	var look: FaceLook = null
+	if points != null:
+		var view := await buffers.render_points(points)
+		if view != null: look = FaceLook.from_view(view, points)
+	print("face: ", "none" if look == null else "yes")
 	var direct := FrameRenderer.new()
 	root.add_child(direct)
 	direct.setup(viewer.get_world_3d())
@@ -123,10 +130,14 @@ func _make_sheets(args: PackedStringArray) -> void:
 				viewer.set_model_rotation(Vector3(0, i * 360.0 / count, 0))
 				data.append_array(await buffers.render(viewer.camera, VIEW, null, &"", times, size, settings, never))
 		var rendered := Time.get_ticks_msec()
-		var artist := PixelArtist.new(analysis.zones_for(settings.precision), settings, size)
+		var artist := PixelArtist.new(analysis.zones_for(settings.precision), settings, size, look)
 		artist.humanoid = analysis.humanoid
+		var faces: Array[Dictionary] = []
+		if look != null: faces = points.faces_for(data)
 		var after: Array[Image] = []
-		for frame in data: after.append(artist.draw(frame))
+		for i in data.size():
+			after.append(artist.draw(data[i], faces[i] if look != null else {}))
+			if look != null: _check_eyes(data[i], faces[i], artist.face_mask, i)
 		print("%s %d px: %d frames, render %d ms, draw %d ms (%s)" % [args[1], size, data.size(), rendered - start, Time.get_ticks_msec() - rendered, buffers.last_error])
 		if use_anim: before = await direct.render_frames(viewer.camera, VIEW, player, anim, times, never)
 		else:
@@ -135,6 +146,18 @@ func _make_sheets(args: PackedStringArray) -> void:
 				before.append_array(await direct.render_frames(viewer.camera, VIEW, null, &"", times, never))
 		viewer.set_model_rotation(Vector3.ZERO)
 		_save_pair(before, after, size, "%s/%s_%d.png" % [OUT_DIR, args[1], size])
+
+
+## Report a frame in which an eye that should be visible was not drawn apart from the other one.
+func _check_eyes(frame: ArtistFrame, face: Dictionary, mask: PackedByteArray, index: int) -> void:
+	if face.real: return # the features come from the texture: judged by eye
+	var ids := PackedInt32Array()
+	ids.resize(mask.size())
+	for i in mask.size(): ids[i] = 1 if mask[i] == FaceStrokes.EYE else -1
+	var found: int = PixelOps.label(ids, frame.size, true).sizes.size()
+	if found == face.eyes.size(): return
+	_failures += 1
+	print("FAILED  frame %d at %d px: %d of %d eyes (turned %.0f degrees)" % [index, frame.size, found, face.eyes.size(), face.yaw])
 
 
 ## Point the camera so the drawn figure (with its real proportions at this size) fills the frame.
@@ -167,6 +190,7 @@ func _save_pair(before: Array[Image], after: Array[Image], size: int, path: Stri
 func _init() -> void:
 	await process_frame
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(OUT_DIR))
+	if OS.has_environment("ARTIST_FACES"): FacePoints.folder = OS.get_environment("ARTIST_FACES")
 	var args := OS.get_cmdline_user_args()
 	if args.size() == 1 and args[0] == "buffers": await _check_buffers()
 	elif args.size() >= 2: await _make_sheets(args)

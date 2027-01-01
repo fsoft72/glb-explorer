@@ -129,7 +129,7 @@ static func _named_parts(skeleton: Skeleton3D) -> PackedInt32Array:
 
 
 ## Bones in an order where every parent comes before its children.
-static func _parents_first(skeleton: Skeleton3D) -> PackedInt32Array:
+static func parents_first(skeleton: Skeleton3D) -> PackedInt32Array:
 	var order := skeleton.get_parentless_bones()
 	var i := 0
 	while i < order.size():
@@ -140,7 +140,7 @@ static func _parents_first(skeleton: Skeleton3D) -> PackedInt32Array:
 
 ## Unknown bones of a person join the part of their parent (the torso at the root).
 static func _fill_unknown(skeleton: Skeleton3D, named: PackedInt32Array) -> PackedInt32Array:
-	for bone in _parents_first(skeleton):
+	for bone in parents_first(skeleton):
 		if named[bone] != Part.NONE: continue
 		var parent := skeleton.get_bone_parent(bone)
 		named[bone] = named[parent] if parent >= 0 else Part.TORSO
@@ -152,7 +152,7 @@ static func _chain_parts(skeleton: Skeleton3D) -> PackedInt32Array:
 	var parts := PackedInt32Array()
 	parts.resize(skeleton.get_bone_count())
 	var next := FIRST_CHAIN_PART
-	for bone in _parents_first(skeleton):
+	for bone in parents_first(skeleton):
 		var parent := skeleton.get_bone_parent(bone)
 		var continues := parent >= 0 and skeleton.get_bone_children(parent).size() == 1
 		if continues or (next > LAST_PART and parent >= 0):
@@ -315,7 +315,7 @@ func _heaviest() -> int:
 func _farthest(points: PackedVector3Array, centers: PackedVector3Array) -> Dictionary:
 	var order: Array[Vector2] = [] # (distance, index)
 	for i in points.size():
-		order.append(Vector2(points[i].distance_to(centers[_nearest_center(points[i], centers)]), i))
+		order.append(Vector2(points[i].distance_to(centers[nearest_center(points[i], centers)]), i))
 	order.sort()
 	var share := 0.0
 	for i in range(order.size() - 1, -1, -1):
@@ -325,7 +325,7 @@ func _farthest(points: PackedVector3Array, centers: PackedVector3Array) -> Dicti
 
 
 ## Index of the center nearest to a point.
-static func _nearest_center(point: Vector3, centers: PackedVector3Array) -> int:
+static func nearest_center(point: Vector3, centers: PackedVector3Array) -> int:
 	var best := 0
 	var best_distance := INF
 	for c in centers.size():
@@ -343,7 +343,7 @@ func _refine(points: PackedVector3Array, centers: PackedVector3Array) -> PackedV
 	sums.resize(centers.size())
 	shares.resize(centers.size())
 	for i in points.size():
-		var c := _nearest_center(points[i], centers)
+		var c := nearest_center(points[i], centers)
 		sums[c] += points[i] * _weights[i]
 		shares[c] += _weights[i]
 	var out := centers.duplicate()

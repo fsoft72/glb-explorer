@@ -3,10 +3,10 @@ extends RefCounted
 ## Loads GLB/GLTF files at runtime and gathers useful info about the result.
 
 
-## Load a GLB file. Returns { root, bounds, skeletons, anim_player, error }.
+## Load a GLB file. Returns { root, bounds, skeletons, anim_player, error, path }.
 ## On failure root is null and error is non-empty.
 static func load_glb(path: String) -> Dictionary:
-	var result := { "root": null, "bounds": AABB(), "skeletons": [], "anim_player": null, "error": "" }
+	var result := { "root": null, "bounds": AABB(), "skeletons": [], "anim_player": null, "error": "", "path": path }
 	if not FileAccess.file_exists(path):
 		result.error = "File not found: " + path
 		return result

@@ -22,10 +22,13 @@ const STRONG_STEP := 0.075 ## Depth jump of a body part in front of another (0.1
 const PART_STEP := 0.03
 const STRENGTH_STEPS := 4.0
 const INK := Vector3(0.0, 0.0, 0.0)
+const WHITE_FROM := 0.8 ## Lightness from which the lightest eye color counts as eye white.
 const FAR := 99.0
 const ZONE_STRIDE := 64 ## Zone ids fit below this: combined id = part * ZONE_STRIDE + zone.
 const TONE_STRIDE := 8
 
+var face_mask := PackedByteArray() ## Per pixel of the last frame: eye, brow, mouth or nothing (FaceStrokes).
+var eye_colors := PackedColorArray() ## Darkest and lightest eye color drawn so far, for the color reducer.
 var humanoid := false ## Parts 3, 4 and 12+ are hands and fingers, which get no level lines.
 
 var _settings: ArtistSettings
@@ -40,6 +43,10 @@ var _zones := PackedVector3Array()
 var _ramps: Array[PackedVector3Array] = []
 var _palette := PackedVector3Array()
 var _family := PackedInt32Array() ## Shades of one hue share a family.
+var _look: FaceLook = null
+var _head_zones := PackedInt32Array() ## Zone drawn on a head with a face instead of each zone.
+var _skin_ramp := PackedVector3Array()
+var _hair := -1
 var _border := PackedByteArray() ## zone * ZONE_STRIDE + zone: 1 when the two need a line between them.
 
 # State of the frame being drawn (cropped grid).
@@ -49,6 +56,7 @@ var _origin := Vector2i.ZERO ## Frame position of the cell (0, 0).
 var _around := PackedInt32Array() ## Index offsets of the 4 neighbours.
 var _cells := PackedInt32Array() ## Cells inside the figure.
 var _mask := PackedByteArray()
+var _head := PackedByteArray() ## Cells of a head with a face.
 var _source := PackedInt32Array() ## Cell to frame index.
 var _part := PackedInt32Array()
 var _zone := PackedInt32Array()
@@ -57,7 +65,8 @@ var _depth := PackedFloat32Array()
 var _out := PackedVector3Array()
 
 
-func _init(zones: PackedVector3Array, settings: ArtistSettings, size: int) -> void:
+## `look` = colors of the face, null for a model without one.
+func _init(zones: PackedVector3Array, settings: ArtistSettings, size: int, look: FaceLook = null) -> void:
 	var values := ArtistSettings.values_for(size)
 	var precise := ArtistSettings.factor(settings.precision)
 	_settings = settings
@@ -72,25 +81,37 @@ func _init(zones: PackedVector3Array, settings: ArtistSettings, size: int) -> vo
 	if _tones == 2 and precise >= 1.3: _tones = 3
 	elif _tones == 3 and precise >= 0.5: _tones = 4
 	elif _tones == 5 and precise >= 1.0: _tones = 7
-	for zone in zones:
-		var ramp := ModelAnalysis.ramp(zone, _tones, false)
+	_look = look
+	var skin := -1
+	if look != null:
+		skin = look.skin_zone(zones)
+		_hair = look.hair_zone(zones)
+		_head_zones = look.zone_map(zones)
+	for i in zones.size():
+		var ramp := ModelAnalysis.ramp(zones[i], _tones, i == skin)
+		if i == skin: _skin_ramp = ramp
 		_ramps.append(ramp)
 		_palette.append_array(ramp)
 	_family = _make_families(zones)
 	_find_borders()
 
 
-## Draw one frame. The result is RGBA8 with hard alpha.
-func draw(frame: ArtistFrame) -> Image:
+## Draw one frame. The result is RGBA8 with hard alpha. `face` = the frame's entry of
+## FacePoints.faces_for(), empty for no face.
+func draw(frame: ArtistFrame, face: Dictionary = {}) -> Image:
 	var image := Image.create(_size, _size, false, Image.FORMAT_RGBA8)
+	var shown := face if _look != null else {}
+	face_mask = PackedByteArray()
+	face_mask.resize(_size * _size)
 	if not _crop(frame): return image
 	_cut_silhouette(frame)
 	if _cells.is_empty(): return image
-	_choose_zones(frame)
+	_choose_zones(frame, shown)
 	_choose_tones(frame)
 	for cell in _cells: _out[cell] = _ramps[_zone[cell]][_tone[cell] + 1]
 	if _detail > 0.0 and _size >= MARKS_FROM: _draw_marks(frame)
 	if _inner != ArtistSettings.Inner.NONE and _settings.line_strength > 0.0: _draw_inner_lines(frame)
+	if not shown.is_empty(): _draw_face(frame, shown)
 	_write(image)
 	return image
 
@@ -114,6 +135,8 @@ func _crop(frame: ArtistFrame) -> bool:
 	_cells = PackedInt32Array()
 	_mask = PackedByteArray() # a new array is zero filled, a resized one keeps old values
 	_mask.resize(count)
+	_head = PackedByteArray()
+	_head.resize(count)
 	_source.resize(count)
 	_source.fill(-1)
 	_part.resize(count)
@@ -149,15 +172,75 @@ func _cut_silhouette(frame: ArtistFrame) -> void:
 
 
 ## Clean the voted parts, then the voted zones inside each part.
-func _choose_zones(frame: ArtistFrame) -> void:
+func _choose_zones(frame: ArtistFrame, face: Dictionary) -> void:
 	for cell in _cells: _part[cell] = frame.part[_source[cell]]
 	_part = PixelOps.cleanup(_part, _w, 3 if _size >= BIG_FROM else _min_area, func(_a: int, _b: int, _n: int) -> bool: return false)
+	if not face.is_empty(): _find_head(frame, face)
+	var simple: bool = not face.is_empty() and not face.real
 	var ids := PackedInt32Array()
 	ids.resize(_part.size())
 	ids.fill(-1)
-	for cell in _cells: ids[cell] = _part[cell] * ZONE_STRIDE + mini(frame.zone[_source[cell]], _zones.size() - 1)
+	for cell in _cells:
+		var zone := mini(frame.zone[_source[cell]], _zones.size() - 1)
+		if simple and _head[cell]: zone = _head_zones[zone]
+		ids[cell] = _part[cell] * ZONE_STRIDE + zone
+	if simple and not face.eyes.is_empty(): _clear_eye_band(ids, face)
 	ids = PixelOps.cleanup(ids, _w, _min_area, _keep_detail, ZONE_STRIDE)
 	for cell in _cells: _zone[cell] = ids[cell] % ZONE_STRIDE
+
+
+## Cells of the head: the head part of a person, otherwise the sphere around the face points.
+func _find_head(frame: ArtistFrame, face: Dictionary) -> void:
+	var center: Vector3 = face.center
+	for cell in _cells:
+		if humanoid:
+			_head[cell] = int(_part[cell] == ModelAnalysis.Part.HEAD)
+			continue
+		var at := Vector2(cell % _w + _origin.x + 0.5 - center.x, cell / _w + _origin.y + 0.5 - center.y) * frame.pixel_size
+		_head[cell] = int(Vector3(at.x, at.y, _depth[cell] - center.z).length() < face.radius)
+
+
+## Hair colored cells between the brows and the eyes are the texture of the eyes: make them skin,
+## the strokes draw the eyes later.
+func _clear_eye_band(ids: PackedInt32Array, face: Dictionary) -> void:
+	if _hair < 0 or _head_zones[_hair] != _hair: return
+	var skin := _look.skin_zone(_zones)
+	var apart := Vector2(face.eye_a.x - face.eye_b.x, face.eye_a.y - face.eye_b.y).length()
+	var box := Rect2(face.eye_a.x, face.eye_a.y, 0.0, 0.0)
+	for key: String in ["eye_a0", "eye_a1", "eye_b", "eye_b0", "eye_b1"]: box = box.expand(Vector2(face[key].x, face[key].y))
+	box = box.grow_individual(0.0, apart * FacePoints.BROW_UP, 0.0, apart * FacePoints.BROW_UP)
+	for cell in _cells:
+		if not _head[cell] or ids[cell] % ZONE_STRIDE != _hair: continue
+		if box.has_point(Vector2(cell % _w + _origin.x + 0.5, cell / _w + _origin.y + 0.5)): ids[cell] += skin - _hair
+
+
+## Draw eyes, brows and mouth, and remember where and with which eye colors.
+func _draw_face(frame: ArtistFrame, face: Dictionary) -> void:
+	var hair_line := _ramps[_hair][0] if _hair >= 0 else FaceStrokes.EYE_DARK
+	var strokes := FaceStrokes.new(_w, _origin, _mask, _head, _source, _skin_ramp, hair_line, _look)
+	strokes.draw(frame, face, _out, _tone)
+	_out = strokes.out
+	var dark := Vector3.INF
+	var light := -Vector3.INF
+	for cell in _cells:
+		if strokes.drawn[cell] == FaceStrokes.NONE: continue
+		face_mask[_source[cell]] = strokes.drawn[cell]
+		if strokes.drawn[cell] != FaceStrokes.EYE: continue
+		if _out[cell].x < dark.x: dark = _out[cell]
+		if _out[cell].x > light.x: light = _out[cell]
+	if dark != Vector3.INF: _remember_eye_colors(dark, light)
+
+
+## Keep the darkest and the lightest eye color of all frames.
+func _remember_eye_colors(dark: Vector3, light: Vector3) -> void:
+	var found := eye_colors.duplicate()
+	found.append_array([Oklab.to_srgb(dark), Oklab.to_srgb(light)])
+	var low := found[0]
+	var high := found[0]
+	for color in found:
+		if Oklab.from_srgb(color).x < Oklab.from_srgb(low).x: low = color
+		if Oklab.from_srgb(color).x > Oklab.from_srgb(high).x: high = color
+	eye_colors = PackedColorArray([low]) if Oklab.from_srgb(high).x < WHITE_FROM else PackedColorArray([low, high])
 
 
 ## True when a small area stands out enough from its neighbour to be worth keeping.
@@ -195,6 +278,7 @@ func _draw_marks(frame: ArtistFrame) -> void:
 		ids.fill(-1)
 		var found := false
 		for cell in _cells:
+			if _head[cell]: continue
 			var v := values[cell] * direction
 			if v <= maxf(0.085 - 0.035 * _detail, busy[cell] * (1.9 - 0.5 * _detail)): continue
 			if not (_mask[cell - 1] and _mask[cell + 1] and _mask[cell - _w] and _mask[cell + _w]): continue
@@ -319,7 +403,7 @@ func _mark_overlaps(line: PackedInt32Array) -> void:
 	for cell in _cells:
 		for offset in _around:
 			var next := cell + offset
-			if not _mask[next]: continue
+			if not _mask[next] or (_head[cell] and _head[next]): continue # nothing across a face
 			var jump := _depth[cell] - _depth[next]
 			var other_part := _part[next] != _part[cell]
 			var other_zone := _zone[next] != _zone[cell]
@@ -330,6 +414,7 @@ func _mark_overlaps(line: PackedInt32Array) -> void:
 
 ## True when level lines may be drawn on a cell (hands and fingers have their own rule).
 func _allows_level_lines(cell: int) -> bool:
+	if _head[cell]: return false
 	return not humanoid or not (_part[cell] == ModelAnalysis.Part.LEFT_HAND or _part[cell] == ModelAnalysis.Part.RIGHT_HAND or _part[cell] > ModelAnalysis.Part.TORSO)
 
 

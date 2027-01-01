@@ -16,6 +16,12 @@ const REDRAW_SECONDS := 0.08 ## Wait for a slider to settle before drawing again
 const DRAW_CHUNK_PIXELS := 65536 ## Pixels drawn by the artist per process frame.
 const DRAW_ARTIST := 0
 const DRAW_DIRECT := 1
+const WHITE_EYE_FROM_COLORS := 8
+const FACE_NOT_FOUND := "not found"
+const FACE_FOUND := "found"
+const FACE_BY_HAND := "set by hand"
+const FACE_NONE := "none"
+const FACE_UNUSABLE := "points are not on the model"
 const HINT_NO_MODEL := "Open a GLB in the 3D Viewer tab"
 
 var camera := OrbitCamera.new()
@@ -31,6 +37,8 @@ var detail_slider := HSlider.new()
 var precision_slider := HSlider.new()
 var reset_button := Button.new()
 var exaggerate_check := CheckBox.new()
+var face_button := Button.new()
+var face_label := Label.new() ## Where the face points come from.
 var outline_options := OutlineOptions.new(settings)
 var grid_check := CheckBox.new()
 var palette_check := CheckBox.new()
@@ -48,6 +56,12 @@ var _renderer := FrameRenderer.new()
 var _buffers := ArtistBuffers.new()
 var _analysis: ModelAnalysis = null ## Made when the artist first needs it, kept until the next model.
 var _model: Dictionary = {} ## Result of the loader for the model shown.
+var _points: FacePoints = null
+var _look: FaceLook = null ## Colors of the face; null = no face is drawn.
+var _face_ready := false ## The face of this model has been looked up.
+var _model_hash := ""
+var _face_dialog := FacePointsDialog.new()
+var _eye_colors := PackedColorArray() ## Kept by the color reducer.
 var _data: Array[ArtistFrame] = [] ## Artist data of the current render; redraws start from here.
 var _draw_generation := 0
 var _draw_busy := false
@@ -150,6 +164,10 @@ func _init() -> void:
 	_dialog.current_file = "spritesheet.png"
 	_dialog.file_selected.connect(_on_export_path_selected)
 	add_child(_dialog)
+	_face_dialog.points_chosen.connect(_on_points_chosen)
+	_face_dialog.face_removed.connect(remove_face)
+	_face_dialog.view_requested.connect(_show_face_view)
+	add_child(_face_dialog)
 
 
 ## Wrap a pane in a MarginContainer so it does not touch the tab borders.
@@ -186,6 +204,10 @@ func _add_drawing_options(parent: Container) -> void:
 		settings.exaggerate = on
 		_fit_again_or_invalidate())
 	parent.add_child(exaggerate_check)
+	face_button.text = "Face points..."
+	face_button.disabled = true
+	face_button.pressed.connect(_open_face_dialog)
+	OptionRows.add(parent, "Face", face_label).add_child(face_button)
 	outline_options.changed.connect(_on_outline_changed)
 	outline_options.show_for(int(size_spin.value), false)
 	parent.add_child(outline_options)
@@ -198,12 +220,13 @@ func _on_drawing_selected(_index: int) -> void:
 	precision_slider.editable = not is_direct
 	reset_button.disabled = is_direct
 	outline_options.show_for(int(size_spin.value), is_direct)
-	_refresh_exaggerate()
+	_refresh_person_options()
 	_invalidate()
 
 
-## Proportions can only be changed on a person drawn by the artist.
-func _refresh_exaggerate() -> void:
+## Proportions can only be changed on a person, face points on any model, both for the artist only.
+func _refresh_person_options() -> void:
+	face_button.disabled = _is_direct() or _model.is_empty()
 	var skeletons: Array = _model.get("skeletons", [])
 	exaggerate_check.disabled = _is_direct() or not skeletons.any(ModelAnalysis.is_humanoid)
 
@@ -312,6 +335,8 @@ func render_now() -> void:
 	var is_cancelled := func(): return gen != generation
 	if not _is_direct():
 		_prepare_artist()
+		await _prepare_face()
+		if gen != generation: return
 		var data := await _buffers.render(camera, _view_container.size, player if use_anim else null, anim, times, int(size_spin.value), settings, is_cancelled)
 		if gen != generation: return
 		if data.is_empty():
@@ -363,6 +388,79 @@ func _prepare_artist() -> void:
 	_buffers.bind_model(_model.root, _model.skeletons, _analysis)
 
 
+## Look up the face of the model, once per model.
+func _prepare_face() -> void:
+	if _face_ready or _model.is_empty(): return
+	_face_ready = true
+	var saved := FacePoints.load_for(get_model_hash())
+	if FacePoints.is_refused(get_model_hash()): face_label.text = FACE_NONE
+	if saved != null: await _take_points(saved, FACE_BY_HAND)
+
+
+## Read the colors of a face and use it. Says so when the points do not lie on the model.
+func _take_points(points: FacePoints, state: String) -> void:
+	var analysis := _analysis
+	var view := await _buffers.render_points(points)
+	if analysis != _analysis: return # another model was opened meanwhile
+	var look := FaceLook.from_view(view, points) if view != null else null
+	if look == null:
+		face_label.text = FACE_UNUSABLE
+		return
+	_points = points
+	_look = look
+	face_label.text = state
+
+
+## Content hash of the model file, the key of the saved face points. Empty without a file.
+func get_model_hash() -> String:
+	if _model_hash == "" and not _model.is_empty(): _model_hash = FileAccess.get_sha256(_model.path)
+	return _model_hash
+
+
+## Use a face and, when it was chosen by hand, remember it for this model file.
+func use_face(points: FacePoints, look: FaceLook, by_hand: bool) -> void:
+	_points = points
+	_look = look
+	_face_ready = true
+	face_label.text = FACE_BY_HAND if by_hand else FACE_FOUND
+	if by_hand and points.save_for(get_model_hash()) != OK: push_warning("The face points could not be saved")
+	_request_redraw()
+
+
+## Draw no face on this model, and remember it.
+func remove_face() -> void:
+	_points = null
+	_look = null
+	_face_ready = true
+	face_label.text = FACE_NONE
+	if FacePoints.refuse(get_model_hash()) != OK: push_warning("The choice of no face could not be saved")
+	_request_redraw()
+
+
+## Let the user click the face on a front view.
+func _open_face_dialog() -> void:
+	_prepare_artist()
+	_face_dialog.restart()
+	_face_dialog.popup_centered()
+	await _show_face_view(0.0, Rect2(0, 0, 1, 1))
+
+
+## Draw the view asked for by the dialog.
+func _show_face_view(turn: float, zoom: Rect2) -> void:
+	var analysis := _analysis
+	var view := await _buffers.render_face(turn, zoom)
+	if analysis != _analysis: return
+	if view == null: _face_dialog.show_error("The front view could not be drawn on this display")
+	else: _face_dialog.show_view(view)
+
+
+## Points confirmed in the dialog.
+func _on_points_chosen(points: FacePoints) -> void:
+	if points == null: return
+	await _take_points(points, FACE_BY_HAND)
+	if _points == points: use_face(points, _look, true)
+
+
 ## Draw again soon from the kept data. `reduce` = the precision changed.
 func _request_redraw(reduce: bool = false) -> void:
 	if _stale or _data.is_empty(): return
@@ -397,12 +495,14 @@ func _redraw() -> void:
 			return
 		_data = data
 		_reduce_pending = false
-	var artist := PixelArtist.new(_analysis.zones_for(settings.precision), settings, _data[0].size)
+	var faces: Array[Dictionary] = []
+	if _look != null: faces = _points.faces_for(_data)
+	var artist := PixelArtist.new(_analysis.zones_for(settings.precision), settings, _data[0].size, _look)
 	artist.humanoid = _analysis.humanoid
 	var drawn: Array[Image] = []
 	var budget := 0
 	for frame in _data:
-		drawn.append(artist.draw(frame))
+		drawn.append(artist.draw(frame, {} if faces.is_empty() else faces[drawn.size()]))
 		budget += frame.size * frame.size
 		if budget < DRAW_CHUNK_PIXELS: continue
 		budget = 0
@@ -410,6 +510,7 @@ func _redraw() -> void:
 		await get_tree().process_frame
 		if gen != _draw_generation: return
 	_draw_busy = false
+	_eye_colors = artist.eye_colors
 	set_frames(drawn)
 
 
@@ -570,7 +671,7 @@ func _apply_palette() -> void:
 				if gen != _palette_generation: return
 		_palette_builder = builder
 		_palette_source = source
-	var colors := builder.build(int(palette_spin.value))
+	var colors := builder.build(int(palette_spin.value), _reserved_colors())
 	var mapped: Array[Image] = []
 	for frame in source:
 		mapped.append(builder.apply(frame))
@@ -584,6 +685,13 @@ func _apply_palette() -> void:
 	_palette_strip.set_palette(colors)
 	_palette_busy = false
 	_rebuild_sheet()
+
+
+## Eye colors that must stay in a small palette. With very few colors only the dark one is kept,
+## the other slots are needed for the body.
+func _reserved_colors() -> PackedColorArray:
+	if _is_direct(): return PackedColorArray()
+	return _eye_colors.slice(0, 1 if int(palette_spin.value) < WHITE_EYE_FROM_COLORS else 2)
 
 
 ## Cancel any running render, drop the sheet from export and schedule a new render.
@@ -618,7 +726,13 @@ func _on_model_shown(result: Dictionary) -> void:
 	_model = result
 	_analysis = null
 	_data = []
-	_refresh_exaggerate()
+	_points = null
+	_look = null
+	_face_ready = false
+	_model_hash = ""
+	face_label.text = FACE_NOT_FOUND
+	_face_dialog.hide()
+	_refresh_person_options()
 	_frames = []
 	_outlined_cache = []
 	sprite_player.clear()
