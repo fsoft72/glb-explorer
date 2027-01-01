@@ -89,8 +89,8 @@ These are the values at Detail 0 and Precision 0; the sliders move them towards 
 |---|---|---|---|---|---|
 | 36 | 2 | 3 | 0.0 | 1.75 / 1.30 / 1.35 | one dark pixel each |
 | 64 | 3 | 4 | 0.5 | 1.45 / 1.20 / 1.20 | 1x2 dark, brow on the near eye |
-| 96 | 3 | 5 | 0.9 | 1.22 / 1.08 / 1.08 | pupil and iris, white on the near eye, two brows, mouth |
-| 256 | 5 | 9 | 1.6 | 1.00 / 1.00 / 1.00 | fixed drawings chosen by the measured eye size: near eye 5 px wide and far eye 4, or both 3 px for small eyes, always with white on each side of the iris; lid, brows, mouth |
+| 96 | 3 | 5 | 0.9 | 1.22 / 1.08 / 1.08 | dark pupil, white on the near eye only if the real eye is wider than 1.7 px, two brows, mouth |
+| 256 | 5 | 9 | 1.6 | 1.00 / 1.00 / 1.00 | the real features of the model (see Face) |
 
 Scales and relief are interpolated between rows. Tones, minimum area and eye drawing use the closest row at or below the size. Below 36 the first row is used, above 256 the last.
 
@@ -98,6 +98,8 @@ Scales and relief are interpolated between rows. Tones, minimum area and eye dra
 - **Points** (eye centers and corners, brow ends, mouth corners) are stored relative to the head bone, or to the model itself when there is no skeleton, so statues and static people get a face too. They are found automatically on an unlit front view of the head: a symmetric pair of high-contrast spots. Detection is best effort and returns a confidence; it is unproven (the prototype used points marked by hand), so setting them by hand is a normal path and is built first.
 - **Low confidence or wrong result:** a "Face points..." button opens that front view and the user clicks the two eyes, and optionally the mouth. The correction is remembered per model file (content hash) under `user://`. Without a skeleton the head is a sphere around the eyes, sized from the distance between them. Without face points, no face strokes are drawn and everything else still works.
 - **Face layout is stable**: which eye is near, the gap between the eyes (average, at least 2 px) and the strokes drawn are decided once per stretch of animation in which the head faces the same way (left, front, right, profile, away). Running or walking is one stretch. In a spin or a fall the layout changes only when the head has clearly passed a limit (10 degrees of margin) and stays for at least 2 frames, so it cannot blink.
+- **Features are not invented when there is room for the real ones.** From 192 px up, eyes, brows and mouth come from the model's own texture: averaged to the frame size, sharpened only towards dark (no light halos), and snapped to two small palettes made from the model's face (about 9 colors for eyes and brows, 5 for the mouth) shared by all frames. Eye white is kept inside the real eye opening. Ready-made eye drawings were tried at this size and rejected by the user.
+- Below 192 px the features are smaller than a pixel, so they are drawn as minimal marks at the right place, never larger than the real eye by more than a pixel.
 - If the far eye would touch the outline, the pair moves inward by up to 2 px. An eye is removed only when really hidden: covered by another part, or the head is turned away.
 - At 256 px hair keeps visible locks and the face keeps stubble. The prototype still loses some hair locks and leaves the jacket and trousers slightly blotchy at 256 px: both must be improved and judged by the user on images.
 
@@ -150,7 +152,7 @@ Meshes of up to 2 million triangles must work: no per-vertex script loops withou
 - Headless tests on synthetic buffers: zone vote, cleanup, silhouette, ramps, each outline mode, and the eye rule (two separate eyes in every frame while a synthetic head drifts by fractions of a pixel).
 - The color reducer tests stay and must pass unchanged, except for the removed fixed palette and dither cases.
 - Headless tests on `rig.glb`, `static.glb` and `overlap.glb`: parts, zones, no face, no skeleton.
-- A display tool writes before/after sheets for 36, 64, 96 and 256 px at native size (never enlarged) and counts the eyes per frame. It runs on `player.glb`, `bat.glb` and `scorpion.glb`, the creatures as a turntable of 8 views. Any other GLB can be passed by path, as was done for the seven static models. The user judges these images before the work is called done.
+- A display tool writes before/after sheets for 36, 64, 96 and 256 px at native size (never enlarged) and checks both eyes in every frame where they are visible, and writes face close-ups next to the original for inspection. It runs on `player.glb`, `bat.glb` and `scorpion.glb`, the creatures as a turntable of 8 views. Any other GLB can be passed by path, as was done for the seven static models. The user judges these images before the work is called done.
 - Speed is a target, not a hard limit: 8 frames at 128 px within 3 s and 24 frames at 256 px within 15 s on the user's desktop, without the one-time model analysis and the camera fit. Measured at the end of step 1, before building on it. The UI stays responsive meanwhile. Web, 512 px and 128 frames must work, with no time target.
 
 ## Delivery order

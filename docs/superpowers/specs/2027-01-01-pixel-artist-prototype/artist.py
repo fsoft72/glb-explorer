@@ -221,14 +221,15 @@ def draw(d,n,i,zc,bases,marks):
         if n<256 and vis(marks['eye'+near]) and vis(marks['eye'+far]): CHECK.append((n,i,bool(head(fx,ny) and head(fx-side,ny) and abs(nx-fx)>1)))
         if n<96:   # skin between and beside the eyes, so fringe or outline never merges with them
             for X in(fx-side,fx+side): put(X,ny,SR[2])
-        hgt=1 if n==36 else 2
+        hgt=1 if n==36 or abs(marks['eye'+near+'0'][0]-marks['eye'+near+'1'][0])<1.3 else 2
         seen=[]
         for X,e in((nx,near),(fx,far)):
             if not vis(marks['eye'+e]): continue
             seen.append(X)
             for q in range(hgt): put(X,ny+q,dark if q==0 or n<96 else np.array([.34,.045,.04]))
             put(X,ny-1,SR[2 if n>36 else 1]) if n>36 else None
-        if n==96 and nx in seen:
+        wide=np.mean([abs(marks[f'eye{q}0'][0]-marks[f'eye{q}1'][0]) for q in 'AB'])
+        if n==96 and nx in seen and wide>1.7:
             for q in(0,1): put(nx+side,ny+q,white)
         if n>=64:
             yb=ny-(1 if n==64 else 2); lid=R[hair,0]
@@ -242,38 +243,36 @@ def draw(d,n,i,zc,bases,marks):
                 for X in range(int(np.ceil(xs[0])),int(np.floor(xs[1]))+1): 
                     if P[min(y,n-1),min(X,n-1)]==1: put(X,y,np.array([.42,.075,.045]))
     if marks and n==256:
-        near=EYES[n][0]; side=1 if near=='B' else -1; I=np.array([.40,.05,.05])
+        # the real features of the model: same shape and place, reduced to a few face colors
+        w=np.maximum(box(m.astype(np.float32),n,k),1e-3)
+        av=np.stack([box(np.where(m,o[...,c],0),n,k)/w for c in range(3)],-1)
+        g=(w>.5).astype(np.float32); gw=np.maximum(nd.gaussian_filter(g,1.3),1e-3)
+        soft=np.stack([nd.gaussian_filter(av[...,c]*g,1.3)/gw for c in range(3)],-1); sharp=av+SHARP*(av-soft)
+        sharp[...,0]=np.minimum(sharp[...,0],np.maximum(av[...,0],bases[sk,0]))
+        yy,xx=np.mgrid[0:n,0:n]; area=np.zeros((n,n),bool); seen=0; good=0
         for e in 'AB':
-            c0=marks['eye'+e]
-            if not vis(c0): continue
-            X0,Y0=int(c0[0]),int(c0[1])
-            # fixed drawing per eye: both always show white on each side of the iris
-            ew=np.mean([np.linalg.norm(np.subtract(marks[f'eye{q}0'][:2],marks[f'eye{q}1'][:2])) for q in 'AB']); small=ew<3.2
-            tpl=('WPW' if small else 'WIPWW') if e==near else ('WPW' if small else 'WPIW'); off=(1 if small else 2) if e==near else 1
-            cols=[(X0+side*(q-off),ch) for q,ch in enumerate(tpl)]
-            for X,_ in cols+[(cols[-1][0]+side,'')]:
-                for Y in range(Y0-2,Y0+4): put(X,Y,R[sk,min(3,t)])
-            for X,ch in cols:
-                put(X,Y0-(1 if small else 2),dark)
-                for Y in((Y0,Y0+1) if small else (Y0-1,Y0,Y0+1)): put(X,Y,{'W':white if Y<Y0+1 or ch!='W' else white*[.9,1,1],'I':I,'P':dark}[ch])
-                if ch=='W' and not small and X in(cols[0][0],cols[-1][0]): put(X,Y0+1,R[sk,2])
-            b0,b1=marks[f'brow{e}0'],marks[f'brow{e}1']; w=int(abs(b1[0]-b0[0]))+1
-            for q in range(w*2+1):
-                f=q/(w*2); X=int(b0[0]+(b1[0]-b0[0])*f); Y=int(b0[1]+(b1[1]-b0[1])*f)
-                Y=min(Y,Y0-(3 if small else 4)); put(X,Y,R[hair,0]); None if small else put(X,Y-1,R[hair,0])
-        a0,a1=marks['mouth0'],marks['mouth1']
-        if a0[0]<a1[0]:
-            w=int(a1[0]-a0[0])
-            for q in range(w+1):
-                X=int(a0[0])+q; Y=int(round(a0[1]+(a1[1]-a0[1])*q/max(w,1)))
-                if 0<=X<n and P[Y,X]==1:
-                    put(X,Y,R[sk,0]*.75+R[sk,1]*.25)
-                    if 0<q<w: put(X,Y+1,R[sk,2]+np.array([-.03,.045,.01]))
-        vs=[e for e in 'AB' if vis(marks['eye'+e])]; ok=0
-        for e in vs:
-            y=int(marks['eye'+e][1]); x=int(marks['eye'+e][0]); row=out[y,x-3:x+5,0]; w=row>.85; dk=row<.5
-            j=np.nonzero(dk)[0]; ok+=bool(len(j) and w[:j[0]].any() and w[j[-1]+1:].any()) or bool(any(w[:q].any() and w[q+1:].any() for q in j))
-        CHECK.append((n,i,len(vs)==2 and ok==2))
+            if not vis(marks['eye'+e]): continue
+            q=[marks[g+e+j] for g,j in(('eye','0'),('eye','1'),('brow','0'),('brow','1'))]
+            x0,x1=min(v[0] for v in q)-1.2,max(v[0] for v in q)+1.2; y0=min(v[1] for v in q)-1.6; y1=max(q[0][1],q[1][1])+2.2
+            bx=(xx+.5>x0)&(xx+.5<x1)&(yy+.5>y0)&(yy+.5<y1); area|=bx; seen+=1
+            ex,ey=int(marks['eye'+e][0]),int(marks['eye'+e][1]); good+=sharp[ey-1:ey+2,ex-1:ex+2,0].min()<bases[sk,0]-.15
+        eyes_=area.copy(); a0,a1=marks['mouth0'],marks['mouth1']
+        if vis([(a0[q]+a1[q])/2 for q in range(3)]) or vis(a0) or vis(a1):
+            area|=(xx+.5>min(a0[0],a1[0])-.6)&(xx+.5<max(a0[0],a1[0])+.6)&(yy+.5>min(a0[1],a1[1])-1.6)&(yy+.5<max(a0[1],a1[1])+2)
+        area&=mask&(P==1)
+        WF=np.array([1,1.6,1.6])
+        snap=lambda pal:pal[(((sharp[:,:,None]-pal)*WF)**2).sum(3).argmin(2)]
+        feat=np.where(eyes_[...,None],snap(FACE[0]),snap(FACE[1]))
+        # eye white: clearly less colored than skin, inside the real eye opening only
+        ch=np.hypot(av[...,1],av[...,2]); opening=np.zeros((n,n),bool)
+        for e in 'AB':
+            if vis(marks['eye'+e]):
+                e0,e1=marks[f'eye{e}0'],marks[f'eye{e}1']; opening|=(xx+.5>min(e0[0],e1[0])-.3)&(xx+.5<max(e0[0],e1[0])+.3)&(np.abs(yy+.5-marks['eye'+e][1])<1.6)
+        wh=opening&(ch<.62*np.hypot(*bases[sk,1:]))&(av[...,0]>bases[sk,0]-.17); feat[wh]=FACE[0][FACE[0][:,0].argmax()]
+        near_skin=~wh&(np.linalg.norm((sharp-bases[sk])*np.array([1,1.6,1.6]),axis=2)<np.where(eyes_,.05,.03))
+        lit=R[sk][T+1][...,0]/bases[sk,0]; feat[...,0]*=np.clip(lit,.82,1.06)     # same light steps as the skin
+        use=area&~near_skin; out[use]=feat[use]
+        CHECK.append((n,i,seen==2 and good==2))
     # 7. outer line: colored with the dark tone of the zone it touches, not plain black
     full=np.zeros((n,n,4)); full[...,:3]=unlab(out); full[...,3]=mask
     ring=nd.binary_dilation(mask)&~mask
@@ -287,7 +286,7 @@ def draw(d,n,i,zc,bases,marks):
             lit=ring&(T[idx[0],idx[1]]==t-1)&(idx[0]>=np.arange(n)[:,None])&(idx[1]>=np.arange(n)[None]); full[lit,:3]=unlab(R[:,1])[zz[lit]]
         if CUSTOM: full[ring,:3]=np.array([int(CUSTOM[q:q+2],16)/255 for q in(0,2,4)])
     return Image.fromarray((np.clip(full,0,1)*255+.5).astype(np.uint8))
-SKIN=None; EYES={}; CHECK=[]
+SKIN=None; FACE=None; SHARP=float(os.environ.get('SHARP','.7')); EYES={}; CHECK=[]
 def eye_layout(frames):
     w={e:np.mean([abs(m[f'eye{e}1'][0]-m[f'eye{e}0'][0]) for m in frames]) for e in 'AB'}
     near=max(w,key=w.get); sep=np.mean([abs(m['eyeA'][0]-m['eyeB'][0]) for m in frames])
@@ -306,6 +305,26 @@ def main(d,tag):
         if got:
             sk=np.mean(got,0); ds=np.linalg.norm((bases-sk)*np.array([.6,1.5,1.5]),axis=1); SKIN[(ds<.06)|(ds==ds.min())]=True
     print('zones',[('#%02x%02x%02x'%tuple((unlab(b)*255).astype(int)),bool(s)) for b,s in zip(bases,SKIN)])
+    global FACE
+    mk=json.load(open(f'{d}/256.json')) if not (len(sys.argv)>3 and sys.argv[3]!='256') else []
+    px=[[],[]]
+    for i,q in enumerate(mk):
+        if not q: break
+        a=load(d,256,i,'a'); D=load(d,256,i,'d'); z=(D[...,0]-64+(D[...,1]-64)/191)/191*10
+        for w_,g in((0,('eyeA0','eyeA1','browA0','browA1')),(0,('eyeB0','eyeB1','browB0','browB1')),(1,('mouth0','mouth1'))):
+            c=np.array([q[j] for j in g]); X,Y=int(c[:,0].mean()*4),int(c[:,1].mean()*4)
+            if abs(z[Y,X]-c[:,2].mean())>.04: continue
+            x0,x1=int(c[:,0].min()*4-3),int(c[:,0].max()*4+4); y0,y1=int(c[:,1].min()*4-4),int(c[:,1].max()*4+7)
+            t_=a[y0:y1,x0:x1]; px[w_].append(lab(t_[t_[...,3]>128][:,:3]/255))
+    def small_palette(parts,count):
+        X=np.concatenate(parts); c=[np.median(X,0)]
+        for _ in range(count-1):
+            D_=np.min([((X-q)**2).sum(1) for q in c],0); c.append(np.median(X[D_>=np.quantile(D_,.992)],0))
+        c=np.array(c)
+        for _ in range(15):
+            lb=((X[:,None]-c[None])**2).sum(2).argmin(1); c=np.array([X[lb==q].mean(0) if (lb==q).any() else c[q] for q in range(len(c))])
+        return c
+    if px[0] and px[1]: FACE=(small_palette(px[0],9),small_palette(px[1],5))
     for n in ([int(sys.argv[3])] if len(sys.argv)>3 else K):
         mk=json.load(open(f'{d}/{n}.json')) or [None]*8; EYES[n]=eye_layout(mk) if mk[0] else None; fr=[draw(d,n,i,zc,bases,mk[i]) if i in FR else Image.new('RGBA',(n,n)) for i in range(8)]
         print(tag,n,'frames with two separate eyes:',sum(c[2] for c in CHECK if c[0]==n),'/',len(fr))
