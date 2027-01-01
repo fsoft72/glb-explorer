@@ -242,3 +242,6 @@
 ## Pixel artist - Lines on masks and robot heads
 - Faces with wide eyes count as rigid masks: horns, side vents and face panels get lines and marks even when they have the color of the "skin". Human faces are drawn as before.
 - On a mask, the colors of mouth and eyes are no longer forced on panels of another hue (red "fangs" beside the chin).
+
+## Release 0.2.0
+- Version bumped to 0.2.0.
