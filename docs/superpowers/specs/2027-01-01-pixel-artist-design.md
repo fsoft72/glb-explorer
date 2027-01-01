@@ -1,0 +1,126 @@
+# Pixel artist (rule-based redraw) - Design
+
+## Intent
+
+The user makes sprites for a video game from rigged 3D characters. Today the 2D Export tab renders the model at the frame size and recolors the result: it is a downscale, and it looks like one (texture noise, no readable shapes, a face that changes at every frame). The user wants each frame to look redrawn by a person placing pixels, using the 3D model as the reference. Reinventing (bigger head, simplified clothes, drawn eyes) is welcome.
+
+A throwaway prototype was built and reviewed by the user on `samples/player.glb` (Running and Walking, 8 frames, 36/64/96/256 px). The user asked for these corrections, all now in the prototype: silhouette outlines as an option, both eyes in every frame, and at 256 px white around both irises, a clearer beard and visible fingers. Rules and numbers below come from it.
+
+The prototype code is kept as a reference in `2027-01-01-pixel-artist-prototype/` (Python + a Godot dump script, never shipped). `artist.py` is the baseline for every constant not listed here. Its final images are in `tests/out/pixel-artist-reference/` on the user's machine (ignored by git).
+
+## Goals
+
+- Sprites that read as hand drawn from 36 to 256 px, for any GLB the app can open.
+- Stable animation: colors, zones and face layout never flicker between frames.
+- Same look in the sheet preview, the animated preview and the exported PNG.
+- Offline and repeatable: same model, camera and options give the same pixels.
+
+## Non-goals
+
+Generative AI, hand editing of pixels in the app, several view directions in one export, error diffusion, per-body-part style settings, clothing details invented from nothing.
+
+## Anti-goals
+
+- An eye, brow or limb that blinks on and off because of sub-pixel movement.
+- Rules that only work on `player.glb` (bone names, colors or face coordinates written in the code).
+- Losing the current result: the direct render stays available.
+
+## Constraints
+
+- Godot 4.6, `gl_compatibility` renderer, no compute shaders. The app also ships for Web without threads, so heavy work is fragment shader passes, and CPU work is cut into chunks with `await process_frame` as the palette stage does.
+- Rendering needs a display; headless tests use synthetic buffers.
+- In this renderer low 8-bit output values (below about 64) are distorted in the SubViewport readback. Data buffers must store values in 64..255 only.
+
+## Approaches
+
+- **A. Rule-based artist inside the app (chosen by the user).** Render data buffers, then decide every pixel by rules. Repeatable and stable; it is the longest to build and only invents what the rules describe.
+- **B. Generative AI per frame.** Most inventive, but details change between frames, pixels are off grid, and it needs a paid service or a heavy local model.
+- **C. Toon shader and pixel cleanup.** Quick, but still a downscale; it does not hold at 64 px.
+
+## Pipeline
+
+1. **Analyse the model once** (on load): body parts, color zones, color ramps, face points.
+2. **Pose and exaggerate**: sample the animation, then scale head, hands and feet bones. The camera fit measures the exaggerated pose.
+3. **Data buffers**, at frame size times K (8 up to 128 px, 4 above): unlit color, view-space geometry normal (no normal map), depth plus part id (flat, from the vertex's dominant bone).
+4. **Reduce to the frame size on the GPU**: coverage, winning part, winning zone, shade value, median depth.
+5. **Draw on the CPU at frame size**: cleanup, tones, inner lines, face, outer outline.
+6. The existing chain follows: style transform, palette, dither, sheet, grid. The artist draws its own outline, so the existing outline ring and depth-edge pass are off in this mode.
+
+### Parts
+Known humanoid bone names (Mixamo and common variants, `:` is turned into `_` by Godot) give head, neck, hands, forearm+arm, feet, leg+thigh, torso, left and right apart. Unknown skeletons: one part per bone chain between branches. No skeleton: one part per mesh surface.
+
+Fingers (from 192 px up): the skin weights of fingers are often wrong (they are in `player.glb`), so they are not used. Each point of a hand joins the nearest finger bone segment in the rest pose. Fingers get their own shading and one soft line between neighbours, and the gaps between them stay open. Hands without finger bones stay a single shape.
+
+### Zones
+- An untextured material is one zone. A textured material is split by color: sample texels over the mesh surface weighted by area (not from rendered frames, so every animation gets identical zones), then diverse selection plus k-means in Oklab, with lightness counting less than hue (weights 0.75, 2.2, 2.2), 8 zones at most.
+- A pixel first votes for its part, then for one zone inside that part, with a Gaussian window of 0.5 pixel. Areas below the minimum size join the neighbour they touch most.
+- **Skin** is the main zone around the face points; **hair** is the main zone on the top and back of the head. No fixed skin color is assumed, so dark, green or metal faces work. Without face points no zone is treated as skin or hair.
+- On a head with face points, below 192 px, small zones on the face become skin. Zones covering more than 15% of the head (helmet, hat, mask) are kept.
+- **Beard** (from 192 px up): the lower face where the texture is clearly darker than skin becomes one solid zone, colored between skin and hair.
+
+### Silhouette
+Coverage is blurred by 0.42 pixel and cut at 0.5 (0.4 on hands and arms, so thin limbs survive). Loose islands under 6 px are dropped.
+
+### Tones
+Shade = normal dot light (from the top left of the view) - depth occlusion + cloth relief (texture lightness relative to its zone), smoothed inside each part, then cut into tones. Ramps shift hue: shadows cooler and a little more saturated, lights warmer; skin uses a softer ramp; very dark bases are lifted so leather and hair keep visible tones.
+
+### Values by frame size
+
+| Frame | Tones | Min area (px) | Relief | Head / hand / foot scale | Eye |
+|---|---|---|---|---|---|
+| 36 | 2 | 3 | 0.0 | 1.75 / 1.30 / 1.35 | one dark pixel each |
+| 64 | 3 | 4 | 0.5 | 1.45 / 1.20 / 1.20 | 1x2 dark, brow on the near eye |
+| 96 | 3 | 5 | 0.9 | 1.22 / 1.08 / 1.08 | pupil and iris, white on the near eye, two brows, mouth |
+| 256 | 5 | 9 | 1.6 | 1.00 / 1.00 / 1.00 | fixed drawings: near eye 5 px wide, far eye 4, both with white on each side of the iris; lid, brows |
+
+Scales and relief are interpolated between rows. Tones, minimum area and eye drawing use the closest row at or below the size. Below 36 the first row is used, above 256 the last.
+
+### Face
+- **Points** (eye centers and corners, brow ends, mouth corners) are stored relative to the head bone. They are found automatically on an unlit front view of the head: a symmetric pair of high-contrast spots. Detection is best effort and returns a confidence; it is unproven (the prototype used points marked by hand), so setting them by hand is a normal path and is built first.
+- **Low confidence or wrong result:** a "Face points..." button opens that front view and the user clicks the two eyes, and optionally the mouth. The correction is remembered per model file (content hash) under `user://`. Without face points, no face strokes are drawn and everything else still works.
+- **Face layout is stable**: which eye is near, the gap between the eyes (average, at least 2 px) and the strokes drawn are decided once per stretch of animation in which the head faces the same way (left, front, right, profile, away). Running or walking is one stretch. In a spin or a fall the layout changes only when the head has clearly passed a limit (10 degrees of margin) and stays for at least 2 frames, so it cannot blink.
+- If the far eye would touch the outline, the pair moves inward by up to 2 px. An eye is removed only when really hidden: covered by another part, or the head is turned away.
+- At 256 px hair keeps visible locks and the face keeps stubble. The prototype still loses some hair locks and leaves the jacket and trousers slightly blotchy at 256 px: both must be improved and judged by the user on images.
+
+### Face and palettes
+The artist also returns a mask of the face strokes. Dither skips those pixels. Adaptive palettes reserve the eye dark and the eye white. With a fixed palette (Game Boy and so on), the eye dark must map to a darker entry than the skin around it.
+
+### Outline
+Two controls, both applied without rendering again:
+- **Outline:** None / Outer / All shapes. Outer = ring around the figure plus inner lines at strong depth steps. All shapes = also a line wherever a body part overlaps another and, from 96 px up, between color zones of clearly different lightness. Lines lie on the farther or darker side. Nothing is drawn across the face.
+- **Line color:** Tinted (dark tone of the zone it touches) / Black.
+- Defaults: All shapes, Tinted from 64 px up; Outer, Tinted below. A choice made by the user is kept when the size changes.
+
+## User interface (2D Export tab)
+
+- **Drawing:** Pixel artist (default) / Direct render. Direct render is today's behaviour; there the outline choices are None and All shapes, always black, same pixels as the current checkbox.
+- **Outline** and **Line color** replace the Outline checkbox.
+- **Exaggerate proportions:** checkbox, on by default, disabled without a humanoid skeleton.
+- **Face points...** button with a short state: found, set by hand, not found.
+- Styles, palette, dither, grid, zoom and the animated player work as now on top of either drawing mode.
+
+## Structure
+
+- `scripts/model_analysis.gd`: parts, zones, ramps (pure logic where possible).
+- `scripts/face_points.gd`: detection, storage, projection; `scripts/face_points_dialog.gd`: manual correction.
+- `scripts/artist_buffers.gd` and shaders: buffers and reduction. Reuses the camera, seek, cancel and player-restore flow of `FrameRenderer`, and never changes the viewer's own meshes, materials or bone poses after a render.
+- `scripts/pixel_artist.gd`: the drawing rules, pure functions on small buffers, no scene access.
+
+## Errors
+
+No skeleton, no texture, no face or an unreadable texture degrade to simpler rules and never stop the export. Shader or readback failure shows a message in the status label; it never falls back to the direct render silently.
+
+## Testing
+
+- Headless tests on synthetic buffers: zone vote, cleanup, silhouette, ramps, each outline mode, and the eye rule (two separate eyes in every frame while a synthetic head drifts by fractions of a pixel).
+- Headless tests on `rig.glb`, `static.glb` and `overlap.glb`: parts, zones, no face, no skeleton.
+- A display tool writes before/after sheets for 36, 64, 96 and 256 px at native size (never enlarged) and counts the eyes per frame. The user judges these images before the work is called done.
+- Speed is a target, not a hard limit: 8 frames at 128 px within 3 s and 24 frames at 256 px within 15 s on the user's desktop, without the one-time model analysis and the camera fit. Measured at the end of step 1, before building on it. The UI stays responsive meanwhile. Web, 512 px and 128 frames must work, with no time target.
+
+## Delivery order
+
+1. Buffers, parts, zones, silhouette, tones and Drawing switch. 2. Outline controls. 3. Proportions. 4. Face points: dialog, strokes, then automatic detection. 5. Fingers, beard and the 256 px quality pass with the user.
+
+## Left to the builder
+
+Shader packing, chunk sizes, ramp constants, tone thresholds, detection method details, bone name table. `samples/player.glb` (51 MB, untracked) is a local reference and is not committed.
