@@ -228,6 +228,32 @@ func _check_strokes() -> String:
 	return ""
 
 
+## A tiny face keeps both eyes wherever the points fall, a profile keeps its one.
+func _check_tiny_face() -> String:
+	for front: bool in [true, false]:
+		for eye_x in range(1, 8):
+			for eye_y in range(2, 6):
+				var mask := PackedByteArray()
+				var source := PackedInt32Array()
+				mask.resize(81)
+				source.resize(81)
+				for y in range(3, 6): for x in range(3, 6): mask[y * 9 + x] = 1 # the face is 3 x 3 pixels
+				var frame := ArtistFrame.new()
+				frame.size = 9
+				frame.depth.resize(81)
+				frame.depth.fill(1.0)
+				var point := Vector3(eye_x + 0.5, eye_y + 0.5, 1.0)
+				var face := { "real": false, "near": "a", "far": "b", "eyes": ["a", "b"] if front else ["a"], "gap": 2, "near_width": 0.5, "eye_a": point, "eye_b": point + Vector3(2, 0, 0) }
+				if absi(eye_x - 3) > 2 or absi(eye_y - 4) > 1: continue # farther than any rounding error
+				var skin := PackedVector3Array([_zones[SKIN], _zones[SKIN], _zones[SKIN]])
+				var strokes := FaceStrokes.new(9, Vector2i.ZERO, mask, mask, source, skin, Vector3.ZERO, _look())
+				var colors := PackedVector3Array()
+				colors.resize(81)
+				strokes.draw(frame, face, colors, source)
+				if strokes.drawn.count(FaceStrokes.EYE) != face.eyes.size(): return "%d eyes of %d at %d,%d" % [strokes.drawn.count(FaceStrokes.EYE), face.eyes.size(), eye_x, eye_y]
+	return ""
+
+
 ## Stubble becomes one even zone at 256 px and leaves no trace at 96 px.
 func _check_beard() -> String:
 	var points := _points()
@@ -452,7 +478,7 @@ func _check_detection() -> String:
 ## Run all checks; returns an error message, or "" when everything passes.
 func _run() -> String:
 	await process_frame
-	for check: Callable in [_check_projection, _check_clicks, _check_layout, _check_eyes, _check_strokes, _check_zones, _check_beard, _check_storage, _check_reducer, _check_view, _check_dialog, _check_detection]:
+	for check: Callable in [_check_projection, _check_clicks, _check_layout, _check_eyes, _check_strokes, _check_zones, _check_tiny_face, _check_beard, _check_storage, _check_reducer, _check_view, _check_dialog, _check_detection]:
 		var error: String = check.call()
 		if error != "": return "%s: %s" % [check.get_method(), error]
 	return ""

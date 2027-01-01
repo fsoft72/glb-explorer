@@ -69,6 +69,19 @@ func _check_proportions(buffers: ArtistBuffers) -> String:
 	return ""
 
 
+## Sides the viewer hides are hidden here too (a one-sided cape seen from behind).
+func _check_hidden_sides(buffers: ArtistBuffers) -> String:
+	var wanted := { BaseMaterial3D.CULL_BACK: "cull_back", BaseMaterial3D.CULL_FRONT: "cull_front", BaseMaterial3D.CULL_DISABLED: "cull_disabled" }
+	for mode: BaseMaterial3D.CullMode in wanted:
+		var source := StandardMaterial3D.new()
+		source.cull_mode = mode
+		var material := buffers._make_material(source)
+		if not material.shader.code.contains("render_mode unshaded, %s," % wanted[mode]): return "culling of the material must be kept: " + wanted[mode]
+		if material.shader != buffers._make_material(source).shader: return "one shader per mode, not per material"
+	if not buffers._make_material(null).shader.code.contains("cull_back"): return "no material: back sides are hidden"
+	return ""
+
+
 ## Vertices carry their part, and the finger found from the rest position whatever the weights say.
 func _check_finger_vertices(buffers: ArtistBuffers) -> String:
 	var arrays := []
@@ -162,6 +175,7 @@ func _run() -> String:
 	_render(buffers, cam, null, never)
 	if not await _wait_done(120) or _frames.size() != 3: return "the next model should render after a freed one"
 	var error := _check_finger_vertices(buffers)
+	if error == "": error = _check_hidden_sides(buffers)
 	if error == "": error = await _check_no_face(buffers)
 	return error if error != "" else _check_proportions(buffers)
 

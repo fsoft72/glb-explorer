@@ -23,6 +23,8 @@ const SHADER_ZONES := 25 ## Size of the zone array in the shaders.
 const NO_IMAGE := "The pixel artist could not read its buffers on this display"
 const NO_MODEL := "No model to draw"
 
+static var _culled_shaders := {} ## Cull mode to data shader.
+
 var last_error := "" ## Why the last render gave no frames; empty when it worked or was cancelled.
 
 var _world := World3D.new()
@@ -478,11 +480,21 @@ func _copy_mesh(source: MeshInstance3D, mesh: Mesh, surface_part: int) -> void:
 	_copies.append(copy)
 
 
+## Data shader that hides the same sides as the original material.
+static func _shader_for(cull_mode: BaseMaterial3D.CullMode) -> Shader:
+	if cull_mode == BaseMaterial3D.CULL_DISABLED: return GBUFFER_SHADER
+	if not _culled_shaders.has(cull_mode):
+		var shader := Shader.new()
+		shader.code = GBUFFER_SHADER.code.replace("cull_disabled", "cull_front" if cull_mode == BaseMaterial3D.CULL_FRONT else "cull_back")
+		_culled_shaders[cull_mode] = shader
+	return _culled_shaders[cull_mode]
+
+
 ## Data material with the look of a surface: color, texture, vertex colors, emission, cutout.
 func _make_material(source: Material) -> ShaderMaterial:
 	var out := ShaderMaterial.new()
-	out.shader = GBUFFER_SHADER
 	var base := source as BaseMaterial3D
+	out.shader = _shader_for(base.cull_mode if base != null else BaseMaterial3D.CULL_BACK if source == null else BaseMaterial3D.CULL_DISABLED)
 	if base == null:
 		out.set_shader_parameter("use_vertex_color", source == null)
 		return out

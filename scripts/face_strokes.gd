@@ -91,14 +91,11 @@ func _draw_small(frame: ArtistFrame, face: Dictionary, eyes: Array) -> void:
 	var size := frame.size
 	var side := 1 if face.near == "b" else -1
 	var near_eye: Vector3 = face["eye_" + face.near]
-	var near_x := floori(near_eye.x)
-	var y := floori(near_eye.y)
+	var wanted := Vector2i(floori(near_eye.x), floori(near_eye.y))
+	var place := _place_eyes(wanted, side, face.gap, eyes.has(face.near), eyes.has(face.far))
+	var near_x := place.x
+	var y := place.y
 	var far_x: int = near_x - side * face.gap
-	if eyes.has(face.far):
-		for i in 2: # the far eye needs one pixel of skin before the outline: move the pair, never drop an eye
-			if _is_head(far_x, y) and _is_head(far_x - side, y): break
-			near_x += side
-			far_x += side
 	var columns := {}
 	if eyes.has(face.near): columns[face.near] = near_x
 	if eyes.has(face.far): columns[face.far] = far_x
@@ -123,6 +120,25 @@ func _draw_small(frame: ArtistFrame, face: Dictionary, eyes: Array) -> void:
 	var from := minf(face.mouth0.x, face.mouth1.x)
 	var to := maxf(face.mouth0.x, face.mouth1.x)
 	for x in range(ceili(from), floori(to) + 1): _put(x, roundi((face.mouth0.y + face.mouth1.y) * 0.5), MOUTH_COLOR, MOUTH)
+
+
+## Nearest place of the near eye where every eye is on the head and the far one has a pixel of
+## skin before the outline: the pair moves, an eye is never dropped.
+func _place_eyes(wanted: Vector2i, side: int, gap: int, has_near: bool, has_far: bool) -> Vector2i:
+	var best := wanted
+	var lowest := INF
+	for dy: int in [0, 1, -1]:
+		for step: int in [0, 1, -1, 2, -2]:
+			var at := wanted + Vector2i(step * side, dy)
+			var far_x := at.x - side * gap
+			var cost := absi(step) + 3.0 * absi(dy)
+			if has_near and not _is_head(at.x, at.y): cost += 100.0
+			if has_far and not _is_head(far_x, at.y): cost += 100.0
+			if has_far and not _is_head(far_x - side, at.y): cost += 10.0
+			if cost >= lowest: continue
+			lowest = cost
+			best = at
+	return best
 
 
 ## The features of the model's texture: sharpened towards dark, reduced to a few face colors.

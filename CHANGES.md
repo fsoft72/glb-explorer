@@ -211,3 +211,6 @@
 - Fingers are told apart from 192 px by the nearest finger bone in the rest pose (skin weights are often wrong), with one soft line between neighbours and open gaps.
 - Beard and stubble become one solid zone from 192 px, when the lower face is clearly darker than the skin.
 - Big heads use the real face features at smaller sizes too, hair locks are drawn, and lips are no longer mistaken for hair.
+- Tiny faces: the pair of eyes moves to the nearest place where both fit, so no eye is lost at 36 px.
+- One-sided surfaces seen from behind stay hidden, as in the 3D Viewer.
+- `tools/artist_check.gd` can draw variants of the settings below each other.

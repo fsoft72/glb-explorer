@@ -1,7 +1,9 @@
 extends SceneTree
 ## Dev tool (needs a real display): checks the pixel artist buffers and writes before/after sheets.
 ## Usage: godot --path . -s tools/artist_check.gd -- buffers
-##        godot --path . -s tools/artist_check.gd -- <model.glb> <out name> [sizes 36,64,96,256] [animation] [frames]
+##        godot --path . -s tools/artist_check.gd -- <model.glb> <out name> [sizes 36,64,96,256] [animation] [frames] [settings]
+## settings: variants drawn from the same data, for example "detail=0.0,precision=0.0;thickness=2",
+## saved below each other in <out name>_<size>_settings.png.
 ## ARTIST_FACES=<folder> uses the face points saved there instead of the user's own.
 ## Sheets go to tests/out/artist/<out name>_<size>.png: direct render above, pixel artist below,
 ## at native size. A model without the animation is shown as a turntable.
@@ -42,6 +44,9 @@ func _check_buffers() -> void:
 	var colors: Array[Color] = [Color8(200, 40, 30), Color8(30, 60, 20), Color8(90, 130, 220), Color8(250, 250, 250)]
 	var spots: Array[Vector3] = [Vector3(-0.5, 0.5, 0.0), Vector3(0.5, 0.5, -0.4), Vector3(-0.5, -0.5, 0.4), Vector3(0.5, -0.5, 0.0)]
 	for i in 4: model.add_child(_quad(colors[i], spots[i], ImageTexture.create_from_image(holes) if i == 3 else null))
+	var away := _quad(Color.BLACK, Vector3(0, 0, 0.5))
+	away.rotation.y = PI
+	model.add_child(away) # one-sided and seen from behind: invisible
 	root.add_child(model)
 	var analysis := ModelAnalysis.analyse(model, [])
 	var buffers := ArtistBuffers.new()
@@ -148,7 +153,25 @@ func _make_sheets(args: PackedStringArray) -> void:
 				viewer.set_model_rotation(Vector3(0, i * 360.0 / count, 0))
 				before.append_array(await direct.render_frames(viewer.camera, VIEW, null, &"", times, never))
 		viewer.set_model_rotation(Vector3.ZERO)
+		if args.size() > 5: _save_variants(args[5], data, analysis, look, faces, "%s/%s_%d_settings.png" % [OUT_DIR, args[1], size])
 		_save_pair(before, after, size, "%s/%s_%d.png" % [OUT_DIR, args[1], size])
+
+
+## Draw the same frames once per variant of the settings, one row each.
+func _save_variants(text: String, data: Array[ArtistFrame], analysis: ModelAnalysis, look: FaceLook, faces: Array[Dictionary], path: String) -> void:
+	var rows: Array[Array] = []
+	for variant in text.split(";"):
+		var settings := ArtistSettings.new()
+		for pair in variant.split(",", false):
+			var parts := pair.split("=")
+			assert(parts.size() == 2 and parts[0] in settings, "unknown setting: " + pair)
+			settings.set(parts[0], Color(parts[1]) if settings.get(parts[0]) is Color else str_to_var(parts[1]))
+		var artist := PixelArtist.new(analysis.zones_for(settings.precision), settings, data[0].size, look)
+		artist.humanoid = analysis.humanoid
+		var row: Array[Image] = []
+		for i in data.size(): row.append(artist.draw(data[i], faces[i] if look != null else {}))
+		rows.append(row)
+	_save_rows(rows, data[0].size, path)
 
 
 ## Report a frame in which an eye that should be visible was not drawn apart from the other one.
@@ -182,11 +205,15 @@ func _fit(viewer: Viewer, buffers: ArtistBuffers, player: AnimationPlayer, anim:
 
 ## Save two rows of frames over the comparison background.
 func _save_pair(before: Array[Image], after: Array[Image], size: int, path: String) -> void:
-	var sheet := Image.create(size * maxi(before.size(), after.size()), size * 2, false, Image.FORMAT_RGBA8)
+	_save_rows([before, after], size, path)
+
+
+## Save rows of frames over the comparison background.
+func _save_rows(rows: Array[Array], size: int, path: String) -> void:
+	var sheet := Image.create(size * rows[0].size(), size * rows.size(), false, Image.FORMAT_RGBA8)
 	sheet.fill(BACKGROUND)
-	for row in 2:
-		var frames := before if row == 0 else after
-		for i in frames.size(): sheet.blend_rect(frames[i], Rect2i(0, 0, size, size), Vector2i(i * size, row * size))
+	for row in rows.size():
+		for i in rows[row].size(): sheet.blend_rect(rows[row][i], Rect2i(0, 0, size, size), Vector2i(i * size, row * size))
 	sheet.save_png(path)
 
 
