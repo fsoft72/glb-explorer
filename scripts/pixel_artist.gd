@@ -27,7 +27,11 @@ const FAR := 99.0
 const BEARD_AREA := 8 ## Smallest beard area from BIG_FROM up.
 const VALLEY_WEIGHT := 2.2 ## Depth of a valley of light to strength of a crease.
 const OWN_COLOR := 0.05 ## A cell this near to the color of its zone needs no dark mark.
-const PATCH_FREE := 0.3 ## A border leaves at least this share of a color patch.
+const PATCH_FREE := 0.3 ## A border leaves at least this share of a color patch...
+const SMALL_PATCH := 40 ## ...and of one up to this many pixels...
+const SMALL_PATCH_FREE := 0.7 ## ...this share: an eye, a gem.
+const MIXED_COLOR := 0.05 ## A color this near to the line between two zones is a mix of them.
+const LONE_COLOR := 0.25 ## A single pixel needs a color this far from its zone to be restored.
 const GLOSS_AREA := 60.0 ## Largest highlight in pixels, at 256 px.
 const ZONE_STRIDE := 64 ## Zone ids fit below this: combined id = part * ZONE_STRIDE + zone.
 const TONE_STRIDE := 8
@@ -204,6 +208,52 @@ func _choose_zones(frame: ArtistFrame, face: Dictionary) -> void:
 	if _beard >= 0 and not face.is_empty() and not face.steep: _grow_beard(frame, ids, face)
 	ids = PixelOps.cleanup(ids, _w, _min_area, _keep_detail, ZONE_STRIDE)
 	for cell in _cells: _zone[cell] = ids[cell] % ZONE_STRIDE
+	if _detail > 0.0 and _size >= MARKS_FROM: _restore_colors(frame)
+
+
+## Give pixels whose real color is far from their zone the zone they look like: stripes, panel
+## lines and lamps too thin to win the vote. Mixed colors at the border of two zones stay.
+func _restore_colors(frame: ArtistFrame) -> void:
+	var wanted := PackedInt32Array()
+	wanted.resize(_mask.size())
+	wanted.fill(-1)
+	var gain := lerpf(0.16, 0.09, minf(_detail / 1.43, 1.0))
+	for cell in _cells:
+		if _is_calm(cell): continue
+		var real := frame.color[_source[cell]]
+		var own := _color_distance(real, _zones[_zone[cell]])
+		if own < gain or _is_mixed(cell, real): continue
+		var best := _zone[cell]
+		var nearest := own
+		for i in _zones.size():
+			if i == _beard: continue
+			var distance := _color_distance(real, _zones[i])
+			if distance >= nearest: continue
+			nearest = distance
+			best = i
+		if own - nearest > gain: wanted[cell] = best
+	var areas := PixelOps.label(wanted, _w, true)
+	for cell in _cells:
+		if wanted[cell] < 0: continue
+		var alone: bool = areas.sizes[areas.labels[cell]] < 2
+		if not alone or _color_distance(frame.color[_source[cell]], _zones[_zone[cell]]) > LONE_COLOR: _zone[cell] = wanted[cell]
+
+
+## Distance of two colors, where hue counts more than lightness.
+static func _color_distance(a: Vector3, b: Vector3) -> float:
+	return ((a - b) * ModelAnalysis.COLOR_WEIGHTS).length()
+
+
+## True when a color lies between the zone of the cell and the zone of a neighbour.
+func _is_mixed(cell: int, real: Vector3) -> bool:
+	var own := _zones[_zone[cell]] * ModelAnalysis.COLOR_WEIGHTS
+	var color := real * ModelAnalysis.COLOR_WEIGHTS
+	for offset in _around:
+		if not _mask[cell + offset] or _zone[cell + offset] == _zone[cell]: continue
+		var along := _zones[_zone[cell + offset]] * ModelAnalysis.COLOR_WEIGHTS - own
+		var share := clampf((color - own).dot(along) / maxf(along.length_squared(), 1e-6), 0.0, 1.0)
+		if color.distance_to(own + along * share) < MIXED_COLOR: return true
+	return false
 
 
 ## Cells of the head: the head part of a person, otherwise the sphere around the face points.
@@ -426,6 +476,7 @@ func _draw_inner_lines(frame: ArtistFrame) -> void:
 		if _size >= FOLDS_FROM:
 			_find_folds(frame, line, soft)
 			_mark_color_borders(line)
+	_uncover_small_patches(line, soft)
 	var between := _between_fingers(line)
 	var areas := PixelOps.label(line, _w, true)
 	var shortest := 2 if _size <= SMALL_SIZE else 3
@@ -439,6 +490,36 @@ func _draw_inner_lines(frame: ArtistFrame) -> void:
 			_out[cell] = before[cell].lerp(_soft_color(cell), strength)
 		elif _tone[cell] < _tones - 1 and _is_step_rim(cell, steps, frame.pixel_size):
 			_out[cell] = before[cell].lerp(_ramps[_zone[cell]][_tone[cell] + 2], strength)
+
+
+## Take inner lines off small patches of color that would lose too much of it, except where the
+## patch lies clearly behind its neighbour.
+func _uncover_small_patches(line: PackedInt32Array, soft: PackedByteArray) -> void:
+	var patches := _color_patches()
+	var covered := PackedInt32Array()
+	covered.resize(patches.sizes.size())
+	for cell in _cells: if line[cell] > 0 or soft[cell]: covered[patches.labels[cell]] += 1
+	for cell in _cells:
+		var area: int = patches.sizes[patches.labels[cell]]
+		if area > SMALL_PATCH or covered[patches.labels[cell]] <= area * (1.0 - SMALL_PATCH_FREE): continue
+		if _is_behind(cell): continue
+		line[cell] = -1
+		soft[cell] = 0
+
+
+## Areas of one color family, see PixelOps.label().
+func _color_patches() -> Dictionary:
+	var ids := PackedInt32Array()
+	ids.resize(_mask.size())
+	ids.fill(-1)
+	for cell in _cells: ids[cell] = _family[_zone[cell]]
+	return PixelOps.label(ids, _w, false)
+
+
+## True when a neighbour is clearly nearer to the viewer.
+func _is_behind(cell: int) -> bool:
+	for offset in _around: if _mask[cell + offset] and _depth[cell] - _depth[cell + offset] > STRONG_STEP: return true
+	return false
 
 
 ## One soft line between neighbouring fingers instead of the full one.
@@ -585,17 +666,13 @@ func _mark_color_borders(line: PackedInt32Array) -> void:
 
 ## Remove the border from color patches that it would cover completely, like a gem on a belt.
 func _keep_small_patches(found: PackedInt32Array) -> void:
-	var ids := PackedInt32Array()
-	ids.resize(_mask.size())
-	ids.fill(-1)
-	for cell in _cells: ids[cell] = _family[_zone[cell]]
-	var patches := PixelOps.label(ids, _w, false)
+	var patches := _color_patches()
 	var inside := PackedInt32Array() # cells of each patch that stay free, except thin tips
 	inside.resize(patches.sizes.size())
 	for cell in _cells: if found[cell] < 0: inside[patches.labels[cell]] += 1
 	for cell in _cells:
 		var patch: int = patches.labels[cell]
-		if found[cell] > 0 and inside[patch] < patches.sizes[patch] * PATCH_FREE: found[cell] = -1
+		if found[cell] > 0 and inside[patch] < patches.sizes[patch] * (SMALL_PATCH_FREE if patches.sizes[patch] <= SMALL_PATCH else PATCH_FREE): found[cell] = -1
 
 
 ## Cells inside some 3x3 block of a single color family.

@@ -98,6 +98,11 @@ func _check_face(tab: ExportTab) -> String:
 	await tab.wait_drawing()
 	if tab.face_label.text != "none" or tab.sheet.get_data() != before: return "No face removes the strokes"
 	if not FacePoints.is_refused(tab.get_model_hash()): return "No face is remembered"
+	tab.find_face_again()
+	if FacePoints.is_refused(tab.get_model_hash()) or tab._face_ready or not tab.is_stale(): return "Automatic forgets the choice and looks for the face again"
+	tab.remove_face()
+	tab.set_artist_frames(_artist_data(64, 2))
+	await tab.wait_drawing()
 	_choose_drawing(tab, ExportTab.DRAW_DIRECT)
 	if not tab.face_button.disabled: return "face points are for the pixel artist"
 	_choose_drawing(tab, ExportTab.DRAW_ARTIST)

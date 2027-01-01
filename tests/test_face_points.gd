@@ -419,6 +419,10 @@ func _check_dialog() -> String:
 	dialog.undo()
 	dialog.undo()
 	if dialog.click_count() != 1 or not dialog.get_ok_button().disabled: return "undo removes the last click"
+	var asked := [false]
+	dialog.automatic_requested.connect(func() -> void: asked[0] = true)
+	dialog.automatic_button.pressed.emit()
+	if not asked[0]: return "the face can be looked for again"
 	dialog.queue_free()
 	return ""
 
@@ -476,7 +480,9 @@ func _check_wide_eyes() -> String:
 	if scales[1] < 1.5: return "mask eyes are wide, got %.2f" % scales[1]
 	var frames: Array[ArtistFrame] = [_head(128)]
 	if _points().faces_for(frames)[0].real: return "human eyes are marks at 128 px"
-	if not _points().with_eyes(scales[1]).faces_for(frames)[0].real: return "mask eyes come from the model at 128 px"
+	for size: int in [128, 64, 36]:
+		frames = [_head(size)]
+		if not _points().with_eyes(scales[1]).faces_for(frames)[0].real: return "mask eyes come from the model at %d px" % size
 	return ""
 
 

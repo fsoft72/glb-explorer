@@ -168,6 +168,7 @@ func _init() -> void:
 	add_child(_dialog)
 	_face_dialog.points_chosen.connect(_on_points_chosen)
 	_face_dialog.face_removed.connect(remove_face)
+	_face_dialog.automatic_requested.connect(find_face_again)
 	_face_dialog.view_requested.connect(_show_face_view)
 	add_child(_face_dialog)
 
@@ -451,6 +452,17 @@ func remove_face() -> void:
 	face_label.text = FACE_NONE
 	if FacePoints.refuse(get_model_hash()) != OK: push_warning("The choice of no face could not be saved")
 	_request_redraw()
+
+
+## Forget what the user chose about the face and look for it again.
+func find_face_again() -> void:
+	_face_choice += 1
+	_points = null
+	_look = null
+	_face_ready = false
+	face_label.text = FACE_NOT_FOUND
+	FacePoints.forget(get_model_hash())
+	_invalidate()
 
 
 ## Let the user click the face on a front view.

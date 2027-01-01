@@ -39,6 +39,7 @@ var brow_b1 := Vector3.ZERO
 var mouth0 := Vector3.ZERO
 var mouth1 := Vector3.ZERO
 var has_mouth := false ## False when the mouth is only a guess: it is not drawn.
+var has_wide_eyes := false ## Eyes of a mask or robot, see with_eyes(). Not saved.
 
 
 ## Points of a face from the eye centers (left one first) and, when known, the mouth corners.
@@ -73,12 +74,14 @@ func transformed(by: Transform3D) -> FacePoints:
 	var out := FacePoints.new()
 	for key in NAMES: out.set(key, by * (get(key) as Vector3))
 	out.has_mouth = has_mouth
+	out.has_wide_eyes = has_wide_eyes
 	return out
 
 
 ## The same points with wider eyes: their corners move away from the eye centers.
 func with_eyes(scale: float) -> FacePoints:
 	var out := transformed(Transform3D.IDENTITY)
+	out.has_wide_eyes = scale > 1.0
 	for eye: String in ["eye_a", "eye_b"]:
 		for corner: String in ["0", "1"]: out.set(eye + corner, get(eye) + (get(eye + corner) - get(eye)) * scale)
 	return out
@@ -164,7 +167,9 @@ func faces_for(frames: Array[ArtistFrame]) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	for frame in frames: out.append(project(frame))
 	var layouts := layout(out)
-	for i in out.size(): out[i].merge(layouts[i])
+	for i in out.size():
+		out[i].merge(layouts[i])
+		if has_wide_eyes: out[i].real = true # human marks would be wrong at any size
 	return out
 
 

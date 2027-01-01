@@ -93,6 +93,8 @@ These are the values at Detail 0 and Precision 0; the sliders move them towards 
 | 128 | 5 | 4 | 1.4 | 1.18 / 1.06 / 1.06 | as 96; eyes much wider than human ones (masks, robots) come from the model |
 | 256 | 5 | 9 | 1.6 | 1.00 / 1.00 / 1.00 | the real features of the model (see Face) |
 
+True colors: from 64 px up, a pixel whose mean texture color is far from its zone gets the zone it looks like, unless the color is only a mix of two neighbouring zones. Inner lines never cover more than 30% of a color patch of up to 40 px, except where it lies clearly behind its neighbour. Eyes wider than human ones are drawn from the model at every size.
+
 Scales and relief are interpolated between rows. Tones, minimum area and eye drawing use the closest row at or below the size. Below 36 the first row is used, above 256 the last.
 
 ### Face

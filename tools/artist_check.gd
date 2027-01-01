@@ -5,6 +5,7 @@ extends SceneTree
 ## settings: variants drawn from the same data, for example "detail=0.0,precision=0.0;thickness=2",
 ## saved below each other in <out name>_<size>_settings.png.
 ## ARTIST_FACES=<folder> uses the face points saved there instead of the user's own.
+## ARTIST_NO_FACE=1 draws without a face; ARTIST_CLOSE=2.0 shows the upper part that many times larger.
 ## Sheets go to tests/out/artist/<out name>_<size>.png: direct render above, pixel artist below,
 ## at native size. A model without the animation is shown as a turntable.
 
@@ -142,7 +143,7 @@ func _make_sheets(args: PackedStringArray) -> void:
 	buffers.bind_model(loaded.root, loaded.skeletons, analysis)
 	print("analysis and copies: %d ms" % (Time.get_ticks_msec() - start))
 	var points := FacePoints.load_for(FileAccess.get_sha256(args[0]))
-	if points == null:
+	if points == null and not OS.has_environment("ARTIST_NO_FACE"):
 		var found := await buffers.find_face()
 		if found.confidence >= FaceFinder.ENOUGH: points = found.points
 	var look: FaceLook = null
@@ -170,16 +171,21 @@ func _make_sheets(args: PackedStringArray) -> void:
 		var size := int(text)
 		var settings := ArtistSettings.new()
 		await _fit(viewer, buffers, player if use_anim else null, anim, times, size)
+		if OS.has_environment("ARTIST_CLOSE"): _move_closer(viewer.camera, float(OS.get_environment("ARTIST_CLOSE")))
 		direct.set_frame_size(size)
 		var before: Array[Image] = []
 		var data: Array[ArtistFrame] = []
 		start = Time.get_ticks_msec()
-		if use_anim:
-			data = await buffers.render(viewer.camera, VIEW, player, anim, times, size, settings, never)
-		else:
+		# Zone ids in the data belong to one precision, so every precision needs its own data.
+		var collect := func(wanted: ArtistSettings) -> Array[ArtistFrame]:
+			if use_anim: return await buffers.render(viewer.camera, VIEW, player, anim, times, size, wanted, never)
+			var found: Array[ArtistFrame] = []
 			for i in count:
 				viewer.set_model_rotation(Vector3(0, i * 360.0 / count, 0))
-				data.append_array(await buffers.render(viewer.camera, VIEW, null, &"", times, size, settings, never))
+				found.append_array(await buffers.render(viewer.camera, VIEW, null, &"", times, size, wanted, never))
+			viewer.set_model_rotation(Vector3.ZERO)
+			return found
+		data = await collect.call(settings)
 		var rendered := Time.get_ticks_msec()
 		var artist := PixelArtist.new(analysis.zones_for(settings.precision), settings, size, look)
 		artist.humanoid = analysis.humanoid
@@ -196,25 +202,30 @@ func _make_sheets(args: PackedStringArray) -> void:
 				viewer.set_model_rotation(Vector3(0, i * 360.0 / count, 0))
 				before.append_array(await direct.render_frames(viewer.camera, VIEW, null, &"", times, never))
 		viewer.set_model_rotation(Vector3.ZERO)
-		if args.size() > 5: _save_variants(args[5], data, analysis, look, faces, "%s/%s_%d_settings.png" % [OUT_DIR, args[1], size])
+		if args.size() > 5: await _save_variants(args[5], collect, analysis, look, faces, "%s/%s_%d_settings.png" % [OUT_DIR, args[1], size])
 		_save_pair(before, after, size, "%s/%s_%d.png" % [OUT_DIR, args[1], size])
 
 
 ## Draw the same frames once per variant of the settings, one row each.
-func _save_variants(text: String, data: Array[ArtistFrame], analysis: ModelAnalysis, look: FaceLook, faces: Array[Dictionary], path: String) -> void:
+func _save_variants(text: String, collect: Callable, analysis: ModelAnalysis, look: FaceLook, faces: Array[Dictionary], path: String) -> void:
 	var rows: Array[Array] = []
+	var by_precision := {}
+	var size := 0
 	for variant in text.split(";"):
 		var settings := ArtistSettings.new()
 		for pair in variant.split(",", false):
 			var parts := pair.split("=")
 			assert(parts.size() == 2 and parts[0] in settings, "unknown setting: " + pair)
 			settings.set(parts[0], Color(parts[1]) if settings.get(parts[0]) is Color else str_to_var(parts[1]))
-		var artist := PixelArtist.new(analysis.zones_for(settings.precision), settings, data[0].size, look)
+		if not by_precision.has(settings.precision): by_precision[settings.precision] = await collect.call(settings)
+		var data: Array[ArtistFrame] = by_precision[settings.precision]
+		size = data[0].size
+		var artist := PixelArtist.new(analysis.zones_for(settings.precision), settings, size, look)
 		artist.humanoid = analysis.humanoid
 		var row: Array[Image] = []
 		for i in data.size(): row.append(artist.draw(data[i], faces[i] if look != null else {}))
 		rows.append(row)
-	_save_rows(rows, data[0].size, path)
+	_save_rows(rows, size, path)
 
 
 ## Report a frame in which an eye that should be visible was not drawn apart from the other one.
@@ -244,6 +255,13 @@ func _fit(viewer: Viewer, buffers: ArtistBuffers, player: AnimationPlayer, anim:
 		var distance := camera.global_position.length()
 		var pixel := 2.0 * distance * tan(deg_to_rad(camera.fov) * 0.5) / size
 		camera.global_position += (camera.basis.x * adjustment.shift.x - camera.basis.y * adjustment.shift.y) * pixel + camera.basis.z * distance * (adjustment.scale - 1.0)
+
+
+## Narrow the view around the upper part of the figure.
+func _move_closer(camera: Camera3D, times: float) -> void:
+	var half := camera.global_position.length() * tan(deg_to_rad(camera.fov) * 0.5)
+	camera.global_position += camera.global_basis.y * half * (1.0 - 1.0 / times) * 0.95
+	camera.fov = rad_to_deg(2.0 * atan(tan(deg_to_rad(camera.fov) * 0.5) / times))
 
 
 ## Save two rows of frames over the comparison background.

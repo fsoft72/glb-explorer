@@ -4,6 +4,7 @@ extends ConfirmationDialog
 
 signal points_chosen(points: FacePoints)
 signal face_removed
+signal automatic_requested ## Forget the choice and look for the face again.
 signal view_requested(turn: float, zoom: Rect2) ## Another view is needed: answer with show_view().
 
 const PICTURE_SIZE := 560
@@ -19,6 +20,8 @@ const STEPS: Array[String] = [
 	"Done. Press OK to use this face.",
 ]
 const MARK_COLOR := Color(0.1, 1.0, 0.9)
+
+var automatic_button: Button = null
 
 var _view: FaceView = null
 var _clicks := PackedVector3Array()
@@ -45,6 +48,9 @@ func _init() -> void:
 	_add_button(row, "Undo click", undo)
 	_add_button(row, "Turn 90 degrees", func() -> void: _change_view(_turn + TURN_STEP, Rect2(0, 0, 1, 1)))
 	_add_button(row, "Whole view", func() -> void: _change_view(_turn, Rect2(0, 0, 1, 1)))
+	automatic_button = _add_button(row, "Automatic", func() -> void:
+		hide()
+		automatic_requested.emit())
 	_add_button(row, "No face", func() -> void:
 		hide()
 		face_removed.emit())
@@ -115,12 +121,13 @@ func _left_to_right(a: Vector3, b: Vector3) -> Array:
 	return [a, b] if _view.pixel_of(a).x <= _view.pixel_of(b).x else [b, a]
 
 
-## Add a button to a row.
-func _add_button(row: Container, text: String, action: Callable) -> void:
+## Add a button to a row and return it.
+func _add_button(row: Container, text: String, action: Callable) -> Button:
 	var button := Button.new()
 	button.text = text
 	button.pressed.connect(action)
 	row.add_child(button)
+	return button
 
 
 ## Ask for another view.

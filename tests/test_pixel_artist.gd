@@ -36,6 +36,14 @@ func _fill(frame: ArtistFrame, rect: Rect2i, zone: int, depth: float = 1.0) -> v
 			frame.color[i] = _zones[zone]
 
 
+## Give a rectangle of a frame another zone and its color.
+func _recolor(frame: ArtistFrame, rect: Rect2i, zone: int) -> void:
+	for y in range(rect.position.y, rect.end.y):
+		for x in range(rect.position.x, rect.end.x):
+			frame.zone[y * frame.size + x] = zone
+			frame.color[y * frame.size + x] = _zones[zone]
+
+
 ## Draw a frame with the test zones.
 func _draw(frame: ArtistFrame, settings: ArtistSettings) -> Image:
 	return PixelArtist.new(_zones, settings, frame.size).draw(frame)
@@ -231,7 +239,7 @@ func _run() -> String:
 	# Nothing is left over from the frame drawn before, whatever its size.
 	var other := _frame(96, Rect2i(30, 30, 12, 9), ORANGE)
 	if artist.draw(other).get_data() != PixelArtist.new(_zones, _settings(), 96).draw(other).get_data(): return "a frame must not depend on the one drawn before"
-	for check: Callable in [_check_gloss, _check_light_valley, _check_own_zone_mark, _check_gem, _check_packing]:
+	for check: Callable in [_check_gloss, _check_light_valley, _check_own_zone_mark, _check_gem, _check_true_colors, _check_lines_on_patch, _check_packing]:
 		var error: String = check.call()
 		if error != "": return error
 	return _check_finger_line()
@@ -282,15 +290,57 @@ func _check_own_zone_mark() -> String:
 
 ## A border line never swallows a whole small patch (a gem on a belt).
 func _check_gem() -> String:
+	var eye := _frame(128, Rect2i(20, 20, 60, 60), ORANGE)
+	_recolor(eye, Rect2i(40, 40, 5, 5), GRAY)
+	var drawn := PixelArtist.new(_zones, _settings({"outer": false}), 128).draw(eye)
+	if _light(drawn, 40, 42) < ModelAnalysis.ramp(_zones[GRAY], 7, false)[0].x + 0.05: return "a 5 x 5 patch keeps its color up to the edge"
 	for side: int in [4, 12]:
 		var frame := _frame(128, Rect2i(20, 20, 60, 60), ORANGE)
-		for y in range(40, 43 if side == 4 else 52):
-			for x in range(40, 40 + side): frame.zone[y * 128 + x] = GRAY
+		_recolor(frame, Rect2i(40, 40, side, 3 if side == 4 else 12), GRAY)
 		var artist := PixelArtist.new(_zones, _settings({"outer": false}), 128)
 		var img := artist.draw(frame)
 		var line := ModelAnalysis.ramp(_zones[GRAY], 7, false)[0].x
 		var is_line := _light(img, 41, 40) < line + 0.05
 		if is_line != (side == 12): return "a %d px patch is %s by its border" % [side, "swallowed" if side == 4 else "not separated"]
+	return ""
+
+
+## Pixels whose real color was outvoted get the zone they look like; mixed colors at a border do not.
+func _check_true_colors() -> String:
+	var settings := _settings({"outer": false, "inner": ArtistSettings.Inner.NONE})
+	var frame := _frame(128, Rect2i(20, 20, 60, 60))
+	for x in range(40, 43): frame.color[45 * 128 + x] = _zones[ORANGE]
+	var img := PixelArtist.new(_zones, settings, 128).draw(frame)
+	if _saturation(img, 41, 45) < 0.3: return "an outvoted orange stripe is drawn orange"
+	if _saturation(img, 41, 50) > 0.2: return "the rest stays gray"
+	frame = _frame(128, Rect2i(20, 20, 60, 60))
+	_fill(frame, Rect2i(50, 20, 30, 60), ORANGE)
+	var plain := PixelArtist.new(_zones, settings, 128).draw(frame)
+	for y in range(20, 80): frame.color[y * 128 + 49] = _zones[GRAY].lerp(_zones[ORANGE], 0.4)
+	if PixelArtist.new(_zones, settings, 128).draw(frame).get_data() != plain.get_data(): return "a mixed color at a border changes nothing"
+	return ""
+
+
+## HSV saturation of a pixel.
+func _saturation(img: Image, x: int, y: int) -> float:
+	return img.get_pixel(x, y).s
+
+
+## No kind of inner line covers a small patch of another color, unless it lies clearly behind.
+func _check_lines_on_patch() -> String:
+	for behind: bool in [false, true]:
+		var frame := _frame(128, Rect2i(20, 20, 60, 60), ORANGE)
+		for y in range(40, 45):
+			for x in range(40, 43):
+				var i := y * 128 + x
+				frame.zone[i] = GRAY
+				frame.color[i] = _zones[GRAY]
+				frame.depth[i] = 1.3 if behind else 1.0
+				frame.fold[i] = 0.6 if x == 41 else 0.0
+		var img := PixelArtist.new(_zones, _settings({"outer": false}), 128).draw(frame)
+		var line := ModelAnalysis.ramp(_zones[GRAY], 7, false)[0].x
+		if not behind and _light(img, 41, 42) < line + 0.05: return "a crease does not cover a small patch"
+		if behind and _light(img, 40, 42) > line + 0.15: return "a patch far behind keeps its line"
 	return ""
 
 

@@ -231,3 +231,10 @@
 - The width of the eyes is measured on the model: wide eyes of masks and robots are drawn from the texture instead of as human eyes.
 - Tiny vivid colors (a gem on a belt) get their own zone, and border lines or marks no longer cover them.
 - Narrow valleys of light, such as between muscles, become soft lines below 192 px.
+
+## Pixel artist - Real colors of small details
+- Pixels whose real color was outvoted (stripes, lamps, the green of mask eyes) get it back, from 64 px up.
+- Inner lines no longer cover small patches of color such as eyes and gems.
+- Wide eyes of masks and robots come from the model at every size, not only from 128 px.
+- Face points dialog: "Automatic" forgets the saved choice, also "No face", and looks for the face again.
+- `tools/artist_check.gd`: variants with another precision render their own data (their colors were wrong); `ARTIST_CLOSE` and `ARTIST_NO_FACE` added.
