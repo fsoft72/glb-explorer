@@ -14,9 +14,15 @@ func _distinct_colors(img: Image) -> int:
 
 ## Buffers that always fail, to check that the reason reaches the user.
 class BrokenBuffers extends ArtistBuffers:
+	var searches := 0
+
 	func render(_source: Camera3D, _view_size: Vector2, _player: AnimationPlayer, _anim: StringName, _times: PackedFloat32Array, _size: int, _settings: ArtistSettings, _is_cancelled: Callable) -> Array[ArtistFrame]:
 		last_error = "test failure"
 		return [] as Array[ArtistFrame]
+
+	func find_face() -> Dictionary:
+		searches += 1
+		return { "points": FacePoints.from_clicks(Vector3.ZERO, Vector3.RIGHT), "confidence": 0.59, "view": null }
 
 
 ## Choose a drawing mode as the user would.
@@ -178,6 +184,9 @@ func _check_artist(main: Control, tab: ExportTab) -> String:
 	for i in 3: await process_frame # the tab becomes visible and frames its camera
 	await tab.render_now()
 	if not tab.status_label.text.contains("test failure") or not tab.export_button.disabled: return "a failed render must say why, got: " + tab.status_label.text
+	if broken.searches != 1 or tab.face_label.text != "not found": return "a doubtful face is not used: %d, %s" % [broken.searches, tab.face_label.text]
+	await tab.render_now()
+	if broken.searches != 1: return "the face is looked for once per model"
 	tab._buffers = working
 	broken.queue_free()
 	return ""

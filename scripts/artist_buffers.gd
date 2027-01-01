@@ -18,6 +18,7 @@ const BIG_FROM := 192
 const FACE_VIEW_SIZE := 800
 const FACE_FOV := 10.0
 const FACE_ROOM := 1.15 ## Size of the head view relative to the head.
+const HEAD_SHARES: Array[float] = [0.18, 0.26, 0.38, 0.55, 0.8] ## Possible head sizes, as shares of the figure's height.
 const SHADER_ZONES := 25 ## Size of the zone array in the shaders.
 const NO_IMAGE := "The pixel artist could not read its buffers on this display"
 const NO_MODEL := "No model to draw"
@@ -168,6 +169,52 @@ func render_face(turn: float = 0.0, zoom: Rect2 = Rect2(0, 0, 1, 1)) -> FaceView
 	if await _take_rest_pose(): view = await _render_face_locked(turn, zoom)
 	_busy = false
 	return view
+
+
+## Look for a face: on the head of a person, otherwise near the top of the figure at several
+## sizes. Returns the result of FaceFinder.detect() plus the `view` it was found in and its `zoom`.
+func find_face() -> Dictionary:
+	var best := { "points": null, "confidence": 0.0, "view": null, "zoom": Rect2(0, 0, 1, 1) }
+	var whole := await render_face()
+	if whole == null: return best
+	best.view = whole
+	var zooms: Array[Rect2] = [Rect2(0, 0, 1, 1)]
+	if not _has_head_part(): zooms = _top_zooms(whole)
+	for zoom in zooms:
+		var view := whole if zoom == Rect2(0, 0, 1, 1) else await render_face(0.0, zoom)
+		if view == null: continue
+		var found := FaceFinder.detect(view)
+		if found.confidence > best.confidence: best = { "points": found.points, "confidence": found.confidence, "view": view, "zoom": zoom }
+		if best.confidence >= FaceFinder.ENOUGH: break # the closest view that works is the most exact
+	return best
+
+
+## Square parts of a front view, hanging from the top of the figure.
+func _top_zooms(view: FaceView) -> Array[Rect2]:
+	var box := Rect2()
+	for y in range(0, view.size, 4):
+		for x in range(0, view.size, 4):
+			if not view.is_covered(Vector2(x, y)): continue
+			box = box.expand(Vector2(x, y)) if box.has_area() else Rect2(x, y, 1, 1)
+	var out: Array[Rect2] = []
+	for share: float in HEAD_SHARES:
+		var side := box.size.y * share
+		var middle := _mean_column(view, box.position.y, side * 0.6)
+		var corner := Vector2(middle - side * 0.5, box.position.y - side * 0.08)
+		out.append(Rect2(corner / view.size, Vector2.ONE * side / view.size))
+	return out
+
+
+## Mean column of the covered pixels in some rows.
+func _mean_column(view: FaceView, from: float, height: float) -> float:
+	var sum := 0.0
+	var count := 0
+	for y in range(int(from), mini(int(from + height), view.size), 2):
+		for x in range(0, view.size, 2):
+			if not view.is_covered(Vector2(x, y)): continue
+			sum += x
+			count += 1
+	return sum / count if count > 0 else view.size * 0.5
 
 
 ## View straight at a face given by its points, for reading its colors. Null on failure.

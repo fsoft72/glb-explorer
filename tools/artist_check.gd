@@ -94,6 +94,9 @@ func _make_sheets(args: PackedStringArray) -> void:
 	buffers.bind_model(loaded.root, loaded.skeletons, analysis)
 	print("analysis and copies: %d ms" % (Time.get_ticks_msec() - start))
 	var points := FacePoints.load_for(FileAccess.get_sha256(args[0]))
+	if points == null:
+		var found := await buffers.find_face()
+		if found.confidence >= FaceFinder.ENOUGH: points = found.points
 	var look: FaceLook = null
 	if points != null:
 		var view := await buffers.render_points(points)

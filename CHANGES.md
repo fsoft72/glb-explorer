@@ -203,3 +203,6 @@
 - "Face points..." opens a front view of the head where the eyes and the mouth can be clicked. The choice is saved per model file (content hash) in `user://face_points`.
 - The color reducer can reserve colors: the eyes survive a very small palette. Without reserved colors its result is unchanged.
 - New: `scripts/face_points.gd`, `face_points_dialog.gd`, `face_view.gd`, `face_look.gd`, `face_strokes.gd`.
+
+## Pixel artist - Task 8
+- `scripts/face_finder.gd`: finds the eyes and the mouth on a front view of the head. Used only when it is sure enough; "Face points..." corrects it. Models without a skeleton are searched near the top of the figure.

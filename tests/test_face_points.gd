@@ -338,10 +338,66 @@ func _check_dialog() -> String:
 	return ""
 
 
+## Picture of a ball, with a painter called for every covered pixel (position -1..1, skin color).
+func _ball(skin: Color, paint: Callable) -> FaceView:
+	var view := FaceView.new()
+	view.size = 400
+	view.lens = 0.05
+	view.depth_start = 4.0
+	view.depth_span = 2.0
+	view.camera = Transform3D(Basis.IDENTITY, Vector3(0.0, 0.0, 5.0))
+	view.color = Image.create(400, 400, false, Image.FORMAT_RGBA8)
+	view.data = Image.create(400, 400, false, Image.FORMAT_RGBA8)
+	for y in 400:
+		for x in 400:
+			var at := Vector2((x + 0.5) / 200.0 - 1.0, (y + 0.5) / 200.0 - 1.0)
+			if (at / Vector2(0.72, 0.9)).length() > 1.0: continue
+			var c: Color = paint.call(at, skin)
+			view.color.set_pixel(x, y, Color8(64 + int(c.r * 191), 64 + int(c.g * 191), 64 + int(c.b * 191)))
+			view.data.set_pixel(x, y, Color8(64 + 95, 64 + 95, 72))
+	return view
+
+
+## A simple face: hair, eyes with white and iris, brows, nose, mouth.
+func _paint_face(at: Vector2, skin: Color) -> Color:
+	var side := Vector2(absf(at.x), at.y)
+	if at.y < -0.55: return skin.darkened(0.75)
+	if side.distance_to(Vector2(0.28, -0.05)) < 0.05: return Color(0.1, 0.08, 0.06)
+	if ((side - Vector2(0.28, -0.05)) / Vector2(0.13, 0.07)).length() < 1.0: return Color(0.95, 0.95, 0.92)
+	if absf(side.x - 0.28) < 0.17 and absf(at.y + 0.24) < 0.03: return skin.darkened(0.7)
+	if absf(at.x) < 0.2 and absf(at.y - 0.55) < 0.03: return skin.darkened(0.45)
+	if absf(at.x) < 0.06 and absf(at.y - 0.27) < 0.02: return skin.darkened(0.2)
+	return skin
+
+
+## Eyes are found on faces of any color, never on things without a face.
+func _check_detection() -> String:
+	for skin: Color in [Color(0.95, 0.78, 0.66), Color(0.36, 0.23, 0.16), Color(0.35, 0.62, 0.3)]:
+		var view := _ball(skin, _paint_face)
+		var found := FaceFinder.detect(view)
+		if found.confidence < FaceFinder.ENOUGH: return "face with skin %s: confidence %.2f" % [skin, found.confidence]
+		for i in 2:
+			var eye: Vector2 = view.pixel_of(found.points.eye_b if i == 1 else found.points.eye_a) / 400.0
+			if eye.distance_to(Vector2(0.64 if i == 1 else 0.36, 0.475)) > 0.04: return "eye %d of skin %s is at %s" % [i, skin, eye]
+	var skin := Color(0.8, 0.5, 0.3)
+	var others := {
+		"plain ball": func(_at: Vector2, c: Color) -> Color: return c,
+		"shaded ball": func(at: Vector2, c: Color) -> Color: return c.darkened(clampf(at.length() * 0.6, 0.0, 1.0)),
+		"rings": func(at: Vector2, c: Color) -> Color: return c.darkened(0.7) if fposmod(at.y * 4.0, 1.0) < 0.5 else c,
+		"stripes": func(at: Vector2, c: Color) -> Color: return c.darkened(0.7) if fposmod(at.x * 4.0, 1.0) < 0.5 else c,
+		"dots": func(at: Vector2, c: Color) -> Color: return c.darkened(0.7) if Vector2(fposmod(at.x * 4.0, 1.0) - 0.5, fposmod(at.y * 4.0, 1.0) - 0.5).length() < 0.25 else c,
+		"one eye": func(at: Vector2, c: Color) -> Color: return Color.BLACK if at.distance_to(Vector2(0.28, -0.05)) < 0.1 else c,
+	}
+	for key: String in others:
+		var confidence: float = FaceFinder.detect(_ball(skin, others[key])).confidence
+		if confidence >= FaceFinder.ENOUGH: return "%s is no face, got %.2f" % [key, confidence]
+	return ""
+
+
 ## Run all checks; returns an error message, or "" when everything passes.
 func _run() -> String:
 	await process_frame
-	for check: Callable in [_check_projection, _check_clicks, _check_layout, _check_eyes, _check_strokes, _check_zones, _check_storage, _check_reducer, _check_view, _check_dialog]:
+	for check: Callable in [_check_projection, _check_clicks, _check_layout, _check_eyes, _check_strokes, _check_zones, _check_storage, _check_reducer, _check_view, _check_dialog, _check_detection]:
 		var error: String = check.call()
 		if error != "": return "%s: %s" % [check.get_method(), error]
 	return ""

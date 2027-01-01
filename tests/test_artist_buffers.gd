@@ -69,6 +69,13 @@ func _check_proportions(buffers: ArtistBuffers) -> String:
 	return ""
 
 
+## Without a usable picture there is no face and no crash.
+func _check_no_face(buffers: ArtistBuffers) -> String:
+	var found: Dictionary = await buffers.find_face()
+	if found.points != null or found.confidence != 0.0: return "a blank picture has no face"
+	return ""
+
+
 ## Run all checks; returns an error message, or "" when everything passes.
 func _run() -> String:
 	await process_frame
@@ -139,7 +146,8 @@ func _run() -> String:
 	buffers.bind_model(plain.root, [], ModelAnalysis.analyse(plain.root, []))
 	_render(buffers, cam, null, never)
 	if not await _wait_done(120) or _frames.size() != 3: return "the next model should render after a freed one"
-	return _check_proportions(buffers)
+	var error := await _check_no_face(buffers)
+	return error if error != "" else _check_proportions(buffers)
 
 
 func _init() -> void:

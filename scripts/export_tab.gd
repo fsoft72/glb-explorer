@@ -395,6 +395,12 @@ func _prepare_face() -> void:
 	var saved := FacePoints.load_for(get_model_hash())
 	if FacePoints.is_refused(get_model_hash()): face_label.text = FACE_NONE
 	if saved != null: await _take_points(saved, FACE_BY_HAND)
+	if saved != null or FacePoints.is_refused(get_model_hash()): return
+	var analysis := _analysis
+	status_label.text = "Looking for a face..."
+	var found := await _buffers.find_face()
+	if analysis != _analysis or found.points == null or found.confidence < FaceFinder.ENOUGH: return
+	await _take_points(found.points, FACE_FOUND)
 
 
 ## Read the colors of a face and use it. Says so when the points do not lie on the model.
