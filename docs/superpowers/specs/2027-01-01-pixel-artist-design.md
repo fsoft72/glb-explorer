@@ -8,6 +8,8 @@ A throwaway prototype was built and reviewed by the user on `samples/player.glb`
 
 The generic rules were then tried on two creatures, `samples/bat.glb` and `samples/scorpion.glb` (skeleton with meaningless bone names, no animation, no face points). Zones, tones and outlines work there too. Two flaws to fix: the bat's nearly black zones lose their shape, and the scorpion's shadows turn too red while its glossy highlights vanish.
 
+Seven more models supplied by the user (robots, a superhero statue, a bust, a traveller) were drawn too. None has a skeleton, all are a single textured mesh of 200 thousand to 1.9 million triangles. Zones, tones and outlines work with no body parts at all. Lessons, all included below: depth steps must be relative to the model size, 8 zones are too few for colorful models (Grendizer's purple legs turned gray), and a person without a skeleton loses the eyes unless face points also work there.
+
 The prototype code is kept as a reference in `2027-01-01-pixel-artist-prototype/` (Python + a Godot dump script, never shipped). `artist.py` is the baseline for every constant not listed here. Its final images are in `tests/out/pixel-artist-reference/` on the user's machine (ignored by git).
 
 ## Goals
@@ -54,11 +56,14 @@ Known humanoid bone names (Mixamo and common variants, `:` is turned into `_` by
 Fingers (from 192 px up): the skin weights of fingers are often wrong (they are in `player.glb`), so they are not used. Each point of a hand joins the nearest finger bone segment in the rest pose. Fingers get their own shading and one soft line between neighbours, and the gaps between them stay open. Hands without finger bones stay a single shape.
 
 ### Zones
-- An untextured material is one zone. A textured material is split by color: sample texels over the mesh surface weighted by area (not from rendered frames, so every animation gets identical zones), then diverse selection plus k-means in Oklab, with lightness counting less than hue (weights 0.75, 2.2, 2.2), 8 zones at most.
+- An untextured material is one zone. A textured material is split by color: sample texels over the mesh surface weighted by area (not from rendered frames, so every animation gets identical zones), then diverse selection plus k-means in Oklab, with lightness counting less than hue (weights 0.75, 2.2, 2.2). The number of zones adapts, from 4 to 14: a new zone is added only while it is clearly different from the others. A small but distinct color wins over one more shade of a large surface.
 - A pixel first votes for its part, then for one zone inside that part, with a Gaussian window of 0.5 pixel. Areas below the minimum size join the neighbour they touch most.
 - **Skin** is the main zone around the face points; **hair** is the main zone on the top and back of the head. No fixed skin color is assumed, so dark, green or metal faces work. Without face points no zone is treated as skin or hair.
 - On a head with face points, below 192 px, small zones on the face become skin. Zones covering more than 15% of the head (helmet, hat, mask) are kept.
 - **Beard** (from 192 px up): the lower face where the texture is clearly darker than skin becomes one solid zone, colored between skin and hair.
+
+### Model size
+Every depth and distance rule uses units relative to the model's bounding box, so a model 2 or 20 units tall gives the same drawing. Rotations set in the 3D Viewer are respected (some models arrive lying down).
 
 ### Silhouette
 Coverage is blurred by 0.42 pixel and cut at 0.5 (0.4 on hands and arms, so thin limbs survive). Loose islands under 6 px are dropped.
@@ -78,7 +83,7 @@ Shade = normal dot light (from the top left of the view) - depth occlusion + clo
 Scales and relief are interpolated between rows. Tones, minimum area and eye drawing use the closest row at or below the size. Below 36 the first row is used, above 256 the last.
 
 ### Face
-- **Points** (eye centers and corners, brow ends, mouth corners) are stored relative to the head bone. They are found automatically on an unlit front view of the head: a symmetric pair of high-contrast spots. Detection is best effort and returns a confidence; it is unproven (the prototype used points marked by hand), so setting them by hand is a normal path and is built first.
+- **Points** (eye centers and corners, brow ends, mouth corners) are stored relative to the head bone, or to the model itself when there is no skeleton, so statues and static people get a face too. They are found automatically on an unlit front view of the head: a symmetric pair of high-contrast spots. Detection is best effort and returns a confidence; it is unproven (the prototype used points marked by hand), so setting them by hand is a normal path and is built first.
 - **Low confidence or wrong result:** a "Face points..." button opens that front view and the user clicks the two eyes, and optionally the mouth. The correction is remembered per model file (content hash) under `user://`. Without face points, no face strokes are drawn and everything else still works.
 - **Face layout is stable**: which eye is near, the gap between the eyes (average, at least 2 px) and the strokes drawn are decided once per stretch of animation in which the head faces the same way (left, front, right, profile, away). Running or walking is one stretch. In a spin or a fall the layout changes only when the head has clearly passed a limit (10 degrees of margin) and stays for at least 2 frames, so it cannot blink.
 - If the far eye would touch the outline, the pair moves inward by up to 2 px. An eye is removed only when really hidden: covered by another part, or the head is turned away.
@@ -125,14 +130,14 @@ All settings apply without rendering again:
 
 ## Errors
 
-No skeleton, no texture, no face or an unreadable texture degrade to simpler rules and never stop the export. Shader or readback failure shows a message in the status label; it never falls back to the direct render silently.
+Meshes of up to 2 million triangles must work: no per-vertex script loops without need. No skeleton, no texture, no face or an unreadable texture degrade to simpler rules and never stop the export. Shader or readback failure shows a message in the status label; it never falls back to the direct render silently.
 
 ## Testing
 
 - Headless tests on synthetic buffers: zone vote, cleanup, silhouette, ramps, each outline mode, and the eye rule (two separate eyes in every frame while a synthetic head drifts by fractions of a pixel).
 - The color reducer tests stay and must pass unchanged, except for the removed fixed palette and dither cases.
 - Headless tests on `rig.glb`, `static.glb` and `overlap.glb`: parts, zones, no face, no skeleton.
-- A display tool writes before/after sheets for 36, 64, 96 and 256 px at native size (never enlarged) and counts the eyes per frame. It runs on `player.glb`, `bat.glb` and `scorpion.glb`, the creatures as a turntable of 8 views. The user judges these images before the work is called done.
+- A display tool writes before/after sheets for 36, 64, 96 and 256 px at native size (never enlarged) and counts the eyes per frame. It runs on `player.glb`, `bat.glb` and `scorpion.glb`, the creatures as a turntable of 8 views. Any other GLB can be passed by path, as was done for the seven static models. The user judges these images before the work is called done.
 - Speed is a target, not a hard limit: 8 frames at 128 px within 3 s and 24 frames at 256 px within 15 s on the user's desktop, without the one-time model analysis and the camera fit. Measured at the end of step 1, before building on it. The UI stays responsive meanwhile. Web, 512 px and 128 frames must work, with no time target.
 
 ## Delivery order

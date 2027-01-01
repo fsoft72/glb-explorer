@@ -56,14 +56,23 @@ func _init() -> void:
 	var r: Dictionary = load("res://scripts/model_loader.gd").load_glb(a[1])
 	scene = r.root
 	player = r.anim_player
-	skel = r.skeletons[0]
-	_chains()
+	if r.skeletons.size() > 0:
+		skel = r.skeletons[0]
+		_chains()
 	var bounds: AABB = r.bounds
 	print("bounds ", bounds)
 	vp.own_world_3d = true
 	vp.transparent_bg = true
 	root.add_child(vp)
+	# normalize size and center, so depth steps mean the same on every model
+	var fit := 1.9 / maxf(bounds.size.x, maxf(bounds.size.y, bounds.size.z))
+	var inner := scene
+	var up := Basis(Vector3.BACK, deg_to_rad(float(OS.get_environment("ROLL")))) # same as the viewer's rotation
+	scene = Node3D.new()
 	vp.add_child(scene)
+	scene.add_child(inner)
+	inner.transform = Transform3D(up, Vector3.ZERO) * Transform3D(Basis().scaled(Vector3.ONE * fit), -bounds.get_center() * fit) * inner.transform
+	bounds = AABB(-bounds.size * fit * 0.5, bounds.size * fit)
 	vp.add_child(cam)
 	var env := Environment.new()
 	env.background_mode = Environment.BG_CLEAR_COLOR
@@ -77,28 +86,30 @@ func _init() -> void:
 	await process_frame
 	for n in scene.find_children("*", "MeshInstance3D", true, false): mi = n
 	var src_mat: BaseMaterial3D = mi.mesh.surface_get_material(0)
-	var arr := mi.mesh.surface_get_arrays(0)
-	var bones: PackedInt32Array = arr[Mesh.ARRAY_BONES]
-	var weights: PackedFloat32Array = arr[Mesh.ARRAY_WEIGHTS]
-	var nv: int = arr[Mesh.ARRAY_VERTEX].size()
-	var per := bones.size() / nv
-	var cols := PackedColorArray()
-	for v in nv:
-		var best := 0
-		for k in per:
-			if weights[v * per + k] > weights[v * per + best]: best = k
-		var bi := mi.skin.get_bind_bone(bones[v * per + best])
-		if bi < 0: bi = skel.find_bone(mi.skin.get_bind_name(bones[v * per + best]))
-		cols.append(Color8(part_of[bi], 0, 0))
-	arr[Mesh.ARRAY_COLOR] = cols
-	var nm2 := ArrayMesh.new()
-	nm2.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr, [], {}, (Mesh.ARRAY_FLAG_USE_8_BONE_WEIGHTS if per == 8 else 0))
-	mi.mesh = nm2
+	if skel != null:
+		var arr := mi.mesh.surface_get_arrays(0)
+		var bones: PackedInt32Array = arr[Mesh.ARRAY_BONES]
+		var weights: PackedFloat32Array = arr[Mesh.ARRAY_WEIGHTS]
+		var nv: int = arr[Mesh.ARRAY_VERTEX].size()
+		var per := bones.size() / nv
+		var cols := PackedColorArray()
+		for v in nv:
+			var best := 0
+			for k in per:
+				if weights[v * per + k] > weights[v * per + best]: best = k
+			var bi := mi.skin.get_bind_bone(bones[v * per + best])
+			if bi < 0: bi = skel.find_bone(mi.skin.get_bind_name(bones[v * per + best]))
+			cols.append(Color8(part_of[bi], 0, 0))
+		arr[Mesh.ARRAY_COLOR] = cols
+		var nm2 := ArrayMesh.new()
+		nm2.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr, [], {}, (Mesh.ARRAY_FLAG_USE_8_BONE_WEIGHTS if per == 8 else 0))
+		mi.mesh = nm2
 	mi.extra_cull_margin = 100.0
 	src_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	var m_alb := _mat("uniform sampler2D tex: source_color, filter_linear_mipmap_anisotropic; void fragment(){ ALBEDO = texture(tex, UV).rgb; }", src_mat.albedo_texture)
 	var m_nrm := _mat("void fragment(){ vec3 n = normalize(NORMAL); ALBEDO = n*0.375+0.625; }")
-	var m_dep := _mat("varying flat float part; void vertex(){ part = COLOR.r; } void fragment(){ float pt = part; float d = clamp(-VERTEX.z/10.0,0.0,0.9999)*191.0; ALBEDO = vec3((64.0+floor(d))/255.0, (64.0+fract(d)*191.0)/255.0, (64.0+pt*255.0*8.0)/255.0); }")
+	var m_dep := _mat("uniform bool has_parts = true; varying flat float part; void vertex(){ part = COLOR.r; } void fragment(){ float pt = has_parts ? part : 2.0/255.0; float d = clamp(-VERTEX.z/10.0,0.0,0.9999)*191.0; ALBEDO = vec3((64.0+floor(d))/255.0, (64.0+fract(d)*191.0)/255.0, (64.0+pt*255.0*8.0)/255.0); }")
+	m_dep.set_shader_parameter("has_parts", skel != null)
 	var len := TAU
 	var nf := int(a[2])
 	cam.projection = Camera3D.PROJECTION_ORTHOGONAL
