@@ -231,7 +231,7 @@ func _run() -> String:
 	# Nothing is left over from the frame drawn before, whatever its size.
 	var other := _frame(96, Rect2i(30, 30, 12, 9), ORANGE)
 	if artist.draw(other).get_data() != PixelArtist.new(_zones, _settings(), 96).draw(other).get_data(): return "a frame must not depend on the one drawn before"
-	for check: Callable in [_check_gloss, _check_packing]:
+	for check: Callable in [_check_gloss, _check_light_valley, _check_own_zone_mark, _check_gem, _check_packing]:
 		var error: String = check.call()
 		if error != "": return error
 	return _check_finger_line()
@@ -247,6 +247,50 @@ func _check_gloss() -> String:
 		var plain := _light(img, 30, 30)
 		if (_light(img, 21, 21) > plain + 0.05) != (size == 256): return "a highlight at 256 px only, wrong at %d" % size
 		if absf(_light(img, 55, 55) - plain) > 0.01: return "a large shiny panel is not a highlight"
+	return ""
+
+
+## A narrow valley of the light (between two muscles) is a soft line at 128 px, a wide one is not.
+func _check_light_valley() -> String:
+	var frame := _frame(128, Rect2i(20, 20, 60, 60))
+	frame.shade.fill(0.45)
+	for y in range(30, 60):
+		frame.shade[y * 128 + 40] = 0.31
+		for x in range(55, 63): frame.shade[y * 128 + x] = 0.31
+	var img := PixelArtist.new(_zones, _settings({"outer": false}), 128).draw(frame)
+	if _light(img, 40, 45) >= _light(img, 37, 45) - 0.05: return "a narrow valley of light is a line"
+	if absf(_light(img, 58, 45) - _light(img, 61, 45)) > 0.01: return "a wide shadow is no line"
+	return ""
+
+
+## A small patch with a zone of its own is not darkened again by its own contrast.
+func _check_own_zone_mark() -> String:
+	var frame := _frame(128, Rect2i(20, 20, 60, 60))
+	for y in range(40, 44):
+		for x in range(40, 44):
+			var i := y * 128 + x
+			frame.zone[i] = ORANGE
+			frame.color[i] = _zones[ORANGE]
+			frame.mark[i] = -0.22
+	var img := PixelArtist.new(_zones, _settings({"outer": false, "inner": ArtistSettings.Inner.NONE}), 128).draw(frame)
+	var without := _frame(128, Rect2i(20, 20, 60, 60))
+	without.zone = frame.zone
+	without.color = frame.color
+	if img.get_data() != PixelArtist.new(_zones, _settings({"outer": false, "inner": ArtistSettings.Inner.NONE}), 128).draw(without).get_data(): return "a patch in its own color gets no mark"
+	return ""
+
+
+## A border line never swallows a whole small patch (a gem on a belt).
+func _check_gem() -> String:
+	for side: int in [4, 12]:
+		var frame := _frame(128, Rect2i(20, 20, 60, 60), ORANGE)
+		for y in range(40, 43 if side == 4 else 52):
+			for x in range(40, 40 + side): frame.zone[y * 128 + x] = GRAY
+		var artist := PixelArtist.new(_zones, _settings({"outer": false}), 128)
+		var img := artist.draw(frame)
+		var line := ModelAnalysis.ramp(_zones[GRAY], 7, false)[0].x
+		var is_line := _light(img, 41, 40) < line + 0.05
+		if is_line != (side == 12): return "a %d px patch is %s by its border" % [side, "swallowed" if side == 4 else "not separated"]
 	return ""
 
 

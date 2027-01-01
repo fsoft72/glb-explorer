@@ -225,3 +225,9 @@
 
 ## Pixel artist - Beard at every size
 - The beard was drawn only from 192 px: it is now drawn at every frame size, in a tone that stands out from the skin, and it no longer vanishes when the head turns away from the eyes.
+
+## Pixel artist - Better 128 px frames
+- 128 px has its own rules: as many tones as 256 px, smaller details kept, more surface relief.
+- The width of the eyes is measured on the model: wide eyes of masks and robots are drawn from the texture instead of as human eyes.
+- Tiny vivid colors (a gem on a belt) get their own zone, and border lines or marks no longer cover them.
+- Narrow valleys of light, such as between muscles, become soft lines below 192 px.

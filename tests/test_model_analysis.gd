@@ -93,6 +93,10 @@ func _check_zones() -> String:
 	if zones.size() > 20: return "at most 20 zones at precision 70"
 	if textured.zones_for(0.0).size() > 8: return "at most 8 zones at precision 0"
 	if ModelAnalysis.analyse(_model([plane]), []).zones_for(0.7) != zones: return "zones must be repeatable"
+	# A tiny gem of a color found nowhere else, 0.25% of the surface.
+	img.fill_rect(Rect2i(70, 70, 5, 5), Color(0.1, 0.7, 0.75))
+	material.albedo_texture = ImageTexture.create_from_image(img)
+	if _nearest(ModelAnalysis.analyse(_model([plane]), []).zones_for(0.7), Color(0.1, 0.7, 0.75)) > 0.08: return "a tiny vivid color needs its own zone"
 	# Vertex colors only, no normals, no index.
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)

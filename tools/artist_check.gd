@@ -149,7 +149,7 @@ func _make_sheets(args: PackedStringArray) -> void:
 	if points != null:
 		var view := await buffers.render_points(points)
 		if view != null: look = FaceLook.from_view(view, points)
-	print("face: ", "none" if look == null else "yes")
+	print("face: ", "none" if look == null else "yes, eye width %.2f" % look.eye_scale)
 	var direct := FrameRenderer.new()
 	root.add_child(direct)
 	direct.setup(viewer.get_world_3d())
@@ -184,7 +184,7 @@ func _make_sheets(args: PackedStringArray) -> void:
 		var artist := PixelArtist.new(analysis.zones_for(settings.precision), settings, size, look)
 		artist.humanoid = analysis.humanoid
 		var faces: Array[Dictionary] = []
-		if look != null: faces = points.faces_for(data)
+		if look != null: faces = points.with_eyes(look.eye_scale).faces_for(data)
 		var after: Array[Image] = []
 		for i in data.size():
 			after.append(artist.draw(data[i], faces[i] if look != null else {}))

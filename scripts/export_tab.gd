@@ -512,7 +512,7 @@ func _redraw() -> void:
 		_data = data
 		_reduce_pending = false
 	var faces: Array[Dictionary] = []
-	if _look != null: faces = _points.faces_for(_data)
+	if _look != null: faces = _points.with_eyes(_look.eye_scale).faces_for(_data)
 	var artist := PixelArtist.new(_analysis.zones_for(settings.precision), settings, _data[0].size, _look)
 	artist.humanoid = _analysis.humanoid
 	var drawn: Array[Image] = []

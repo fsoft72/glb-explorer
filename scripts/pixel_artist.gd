@@ -25,6 +25,9 @@ const INK := Vector3(0.0, 0.0, 0.0)
 const WHITE_FROM := 0.8 ## Lightness from which the lightest eye color counts as eye white.
 const FAR := 99.0
 const BEARD_AREA := 8 ## Smallest beard area from BIG_FROM up.
+const VALLEY_WEIGHT := 2.2 ## Depth of a valley of light to strength of a crease.
+const OWN_COLOR := 0.05 ## A cell this near to the color of its zone needs no dark mark.
+const PATCH_FREE := 0.3 ## A border leaves at least this share of a color patch.
 const GLOSS_AREA := 60.0 ## Largest highlight in pixels, at 256 px.
 const ZONE_STRIDE := 64 ## Zone ids fit below this: combined id = part * ZONE_STRIDE + zone.
 const TONE_STRIDE := 8
@@ -340,6 +343,7 @@ func _draw_marks(frame: ArtistFrame) -> void:
 			if _is_calm(cell): continue
 			var v := values[cell] * direction
 			if v <= maxf(0.085 - 0.035 * _detail, busy[cell] * (1.9 - 0.5 * _detail)): continue
+			if direction < 0.0 and frame.color[_source[cell]].distance_to(_zones[_zone[cell]]) < OWN_COLOR: continue
 			if not (_mask[cell - 1] and _mask[cell + 1] and _mask[cell - _w] and _mask[cell + _w]): continue
 			var across := v >= values[cell - 1] * direction and v >= values[cell + 1] * direction
 			var along := v >= values[cell - _w] * direction and v >= values[cell + _w] * direction
@@ -533,6 +537,7 @@ func _find_folds(frame: ArtistFrame, line: PackedInt32Array, soft: PackedByteArr
 	var values := PackedFloat32Array()
 	values.resize(_mask.size())
 	for cell in _cells: values[cell] = frame.fold[_source[cell]]
+	if _size < BIG_FROM: _add_light_valleys(frame, values)
 	var crest := PackedFloat32Array()
 	crest.resize(_mask.size())
 	for cell in _cells:
@@ -541,6 +546,17 @@ func _find_folds(frame: ArtistFrame, line: PackedInt32Array, soft: PackedByteArr
 		if (v >= values[cell - 1] and v > values[cell + 1]) or (v >= values[cell - _w] and v > values[cell + _w]): crest[cell] = v
 	var folds := PixelOps.hysteresis(crest, _w, 0.26 / _lines, 0.13 / _lines, 4)
 	_split_by_strength(folds, crest, 0.36 / _lines, line, soft)
+
+
+## Creases narrower than the normals of a small frame can show: dark valleys of the light, one or
+## two pixels wide. They only give soft lines.
+func _add_light_valleys(frame: ArtistFrame, values: PackedFloat32Array) -> void:
+	for cell in _cells:
+		var light := frame.shade[_source[cell]]
+		for offset: int in [1, _w, 2, _w * 2]:
+			if not _mask[cell - offset] or not _mask[cell + offset] or _part[cell - offset] != _part[cell] or _part[cell + offset] != _part[cell]: continue
+			var depth := minf(frame.shade[_source[cell - offset]], frame.shade[_source[cell + offset]]) - light
+			values[cell] = maxf(values[cell], minf(depth * VALLEY_WEIGHT, 0.35 / _lines))
 
 
 ## Send found cells to the full line or to the weak one.
@@ -561,9 +577,25 @@ func _mark_color_borders(line: PackedInt32Array) -> void:
 		if not solid[cell] or not _allows_level_lines(cell): continue
 		for offset in _around:
 			if _mask[cell + offset] and _border[_zone[cell] * ZONE_STRIDE + _zone[cell + offset]]: found[cell] = 1
+	_keep_small_patches(found)
 	var areas := PixelOps.label(found, _w, true)
 	for cell in _cells:
 		if found[cell] > 0 and areas.sizes[areas.labels[cell]] >= 5: line[cell] = 1
+
+
+## Remove the border from color patches that it would cover completely, like a gem on a belt.
+func _keep_small_patches(found: PackedInt32Array) -> void:
+	var ids := PackedInt32Array()
+	ids.resize(_mask.size())
+	ids.fill(-1)
+	for cell in _cells: ids[cell] = _family[_zone[cell]]
+	var patches := PixelOps.label(ids, _w, false)
+	var inside := PackedInt32Array() # cells of each patch that stay free, except thin tips
+	inside.resize(patches.sizes.size())
+	for cell in _cells: if found[cell] < 0: inside[patches.labels[cell]] += 1
+	for cell in _cells:
+		var patch: int = patches.labels[cell]
+		if found[cell] > 0 and inside[patch] < patches.sizes[patch] * PATCH_FREE: found[cell] = -1
 
 
 ## Cells inside some 3x3 block of a single color family.

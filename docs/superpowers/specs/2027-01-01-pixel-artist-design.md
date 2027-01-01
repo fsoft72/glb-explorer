@@ -90,6 +90,7 @@ These are the values at Detail 0 and Precision 0; the sliders move them towards 
 | 36 | 2 | 3 | 0.0 | 1.75 / 1.30 / 1.35 | one dark pixel each |
 | 64 | 3 | 4 | 0.5 | 1.45 / 1.20 / 1.20 | 1x2 dark, brow on the near eye |
 | 96 | 3 | 5 | 0.9 | 1.22 / 1.08 / 1.08 | dark pupil, white on the near eye only if the real eye is wider than 1.7 px, two brows, mouth |
+| 128 | 5 | 4 | 1.4 | 1.18 / 1.06 / 1.06 | as 96; eyes much wider than human ones (masks, robots) come from the model |
 | 256 | 5 | 9 | 1.6 | 1.00 / 1.00 / 1.00 | the real features of the model (see Face) |
 
 Scales and relief are interpolated between rows. Tones, minimum area and eye drawing use the closest row at or below the size. Below 36 the first row is used, above 256 the last.

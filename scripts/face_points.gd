@@ -76,6 +76,14 @@ func transformed(by: Transform3D) -> FacePoints:
 	return out
 
 
+## The same points with wider eyes: their corners move away from the eye centers.
+func with_eyes(scale: float) -> FacePoints:
+	var out := transformed(Transform3D.IDENTITY)
+	for eye: String in ["eye_a", "eye_b"]:
+		for corner: String in ["0", "1"]: out.set(eye + corner, get(eye) + (get(eye + corner) - get(eye)) * scale)
+	return out
+
+
 ## File that keeps the points of a model.
 static func path_for(hash: String) -> String:
 	return "%s/%s.json" % [folder, hash]

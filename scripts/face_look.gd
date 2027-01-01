@@ -14,6 +14,9 @@ const BEARD_DARKER := 0.05 ## Lightness below the skin that counts as stubble.
 const BEARD_SHARE := 0.35
 const BEARD_SPREAD := 0.025
 const BEARD_CONTRAST := 1.25 ## The drawn beard differs from the skin a bit more than the texture does.
+const WIDE_EYES := 1.25 ## Eyes up to this much wider than human ones count as human.
+const WIDEST_EYES := 1.9
+const EYE_LIKE := 0.10 ## Color distance from the skin that belongs to an eye.
 const KEPT_SHARE := 0.15 ## Zones that cover more of the head than this stay: helmet, hat, mask.
 const SKIN_WEIGHTS := Vector3(0.6, 1.5, 1.5)
 
@@ -22,6 +25,7 @@ var head := PackedVector3Array() ## Samples of the whole head.
 var above := PackedVector3Array() ## Samples above the brows.
 var eyes := PackedVector3Array() ## Small palette of eyes and brows.
 var mouth := PackedVector3Array()
+var eye_scale := 1.0 ## Width of the eyes compared to human ones, for FacePoints.with_eyes().
 var has_beard := false
 var beard := Vector3.ZERO ## Color of the beard or stubble.
 
@@ -35,6 +39,8 @@ static func from_view(view: FaceView, points: FacePoints) -> FaceLook:
 	if apart < 2.0 or not view.is_covered(nose): return null
 	var out := FaceLook.new()
 	out.skin = _skin_color(view, nose, at.eye_b - at.eye_a)
+	out.eye_scale = out._measure_eyes(view, at, apart)
+	for key: String in ["eye_a0", "eye_a1", "eye_b0", "eye_b1"]: at[key] = view.pixel_of(points.with_eyes(out.eye_scale).get(key))
 	var step := maxf(apart / SAMPLES_ACROSS, 1.0)
 	var reach := int(step * 0.5)
 	var brows := minf(minf(at.brow_a0.y, at.brow_a1.y), minf(at.brow_b0.y, at.brow_b1.y))
@@ -59,6 +65,29 @@ static func from_view(view: FaceView, points: FacePoints) -> FaceLook:
 	if out.head.is_empty() or out.eyes.is_empty(): return null
 	out._find_beard(view, at, apart)
 	return out
+
+
+## Width of the eyes in the picture, 1.0 = human. Masks and robots can have much wider ones.
+func _measure_eyes(view: FaceView, at: Dictionary, apart: float) -> float:
+	var across: Vector2 = (at.eye_b - at.eye_a) / apart
+	var total := 0.0
+	for eye: String in ["eye_a", "eye_b"]:
+		var outward := -across if eye == "eye_a" else across
+		total += _eye_reach(view, at[eye], outward, apart, 0.7) + _eye_reach(view, at[eye], -outward, apart, 0.5)
+	var scale := total * 0.5 / (FacePoints.EYE_HALF * 2.0)
+	return minf(scale, WIDEST_EYES) if scale > WIDE_EYES else 1.0
+
+
+## Distance (in eye distances) from an eye center to where the skin starts, at most `limit`.
+func _eye_reach(view: FaceView, center: Vector2, direction: Vector2, apart: float, limit: float) -> float:
+	var found := 0.0
+	var offset := 0.0
+	while offset <= limit and offset - found < 0.1:
+		var place := center + direction * offset * apart
+		if not view.is_covered(place): break
+		if ((view.color_at(place, maxi(int(apart * 0.015), 1)) - skin) * SKIN_WEIGHTS).length() > EYE_LIKE: found = offset
+		offset += 0.02
+	return found
 
 
 ## Look for stubble: a good share of the jaw and the upper lip darker than the skin, all of one hue.

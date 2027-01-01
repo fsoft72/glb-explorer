@@ -15,6 +15,8 @@ func _run() -> String:
 	if middle.tones != 2 or ArtistSettings.values_for(95).tones != 3: return "tones use the row at or below"
 	if ArtistSettings.values_for(16) != small: return "below 36 the first row is used"
 	if ArtistSettings.values_for(256).tones != 5 or not is_equal_approx(ArtistSettings.values_for(256).head, 1.0): return "256 px row wrong"
+	var large := ArtistSettings.values_for(128)
+	if large.tones != 5 or large.min_area != 4 or large.relief < 1.3: return "128 px has the tones of big frames: %s" % large
 	var big := ArtistSettings.values_for(512)
 	if big != ArtistSettings.values_for(256): return "above 256 the last row is used"
 	if ArtistSettings.values_for(128).supersample != 8 or ArtistSettings.values_for(129).supersample != 4: return "supersampling is 8 up to 128 px, 4 above"

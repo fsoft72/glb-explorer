@@ -455,6 +455,31 @@ func _paint_face(at: Vector2, skin: Color) -> Color:
 	return skin
 
 
+## A yellow mask with big slanted eye holes.
+func _paint_mask(at: Vector2, skin: Color) -> Color:
+	var side := Vector2(absf(at.x), at.y)
+	if ((side - Vector2(0.28, -0.05)) / Vector2(0.24, 0.1)).length() < 1.0: return Color(0.2, 0.35, 0.3)
+	return skin
+
+
+## The width of the eyes is measured: big ones are taken from the model at sizes where human eyes are marks.
+func _check_wide_eyes() -> String:
+	var clicks: Array[Vector2] = [Vector2(144, 190), Vector2(256, 190), Vector2(160, 310), Vector2(240, 310)]
+	var scales: Array[float] = []
+	for paint: Callable in [_paint_face, _paint_mask]:
+		var view := _ball(Color(0.9, 0.8, 0.3), paint)
+		var places := clicks.map(view.point_at)
+		var look := FaceLook.from_view(view, FacePoints.from_clicks(places[0], places[1], places[2], places[3], view.up()))
+		if look == null: return "the painted face can be read"
+		scales.append(look.eye_scale)
+	if not is_equal_approx(scales[0], 1.0): return "human eyes keep their width, got %.2f" % scales[0]
+	if scales[1] < 1.5: return "mask eyes are wide, got %.2f" % scales[1]
+	var frames: Array[ArtistFrame] = [_head(128)]
+	if _points().faces_for(frames)[0].real: return "human eyes are marks at 128 px"
+	if not _points().with_eyes(scales[1]).faces_for(frames)[0].real: return "mask eyes come from the model at 128 px"
+	return ""
+
+
 ## Eyes are found on faces of any color, never on things without a face.
 func _check_detection() -> String:
 	for skin: Color in [Color(0.95, 0.78, 0.66), Color(0.36, 0.23, 0.16), Color(0.35, 0.62, 0.3)]:
@@ -482,7 +507,7 @@ func _check_detection() -> String:
 ## Run all checks; returns an error message, or "" when everything passes.
 func _run() -> String:
 	await process_frame
-	for check: Callable in [_check_projection, _check_clicks, _check_layout, _check_eyes, _check_strokes, _check_zones, _check_tiny_face, _check_beard, _check_storage, _check_reducer, _check_view, _check_dialog, _check_detection]:
+	for check: Callable in [_check_projection, _check_clicks, _check_layout, _check_eyes, _check_strokes, _check_zones, _check_wide_eyes, _check_tiny_face, _check_beard, _check_storage, _check_reducer, _check_view, _check_dialog, _check_detection]:
 		var error: String = check.call()
 		if error != "": return "%s: %s" % [check.get_method(), error]
 	return ""

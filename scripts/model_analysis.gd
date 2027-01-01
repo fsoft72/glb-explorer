@@ -17,6 +17,8 @@ const SAMPLE_SEED := 1
 const COLOR_WEIGHTS := Vector3(0.75, 2.2, 2.2) ## Hue counts more than lightness.
 const SAMPLE_GRID := 0.012 ## Samples closer than this (weighted Oklab) are merged.
 const SEED_SHARE := 0.0075 ## Smallest share of the surface that can start a zone.
+const TINY_SHARE := 0.0008 ## A color found nowhere else (a gem, an eye) needs only this share...
+const TINY_DISTANCE := 0.14 ## ...when it is this far from every zone.
 const MIN_ZONE_DISTANCE := 0.06
 const REFINE_ROUNDS := 25
 const MIN_ZONES := 8
@@ -360,7 +362,8 @@ func _make_zones(limit: int) -> PackedVector3Array:
 	for color in colors: points.append(color * COLOR_WEIGHTS)
 	var centers := PackedVector3Array([points[_heaviest()]])
 	while centers.size() < limit:
-		var far := _farthest(points, centers)
+		var far := _farthest(points, centers, TINY_SHARE)
+		if far.distance < TINY_DISTANCE: far = _farthest(points, centers, SEED_SHARE)
 		if far.distance < MIN_ZONE_DISTANCE: break
 		centers.append(points[far.index])
 	for i in REFINE_ROUNDS:
@@ -378,8 +381,8 @@ func _heaviest() -> int:
 	return best
 
 
-## Color far from every center, skipping the farthest ones that together cover less than SEED_SHARE.
-func _farthest(points: PackedVector3Array, centers: PackedVector3Array) -> Dictionary:
+## Color far from every center, skipping the farthest ones that together cover less than `smallest`.
+func _farthest(points: PackedVector3Array, centers: PackedVector3Array, smallest: float) -> Dictionary:
 	var order: Array[Vector2] = [] # (distance, index)
 	for i in points.size():
 		order.append(Vector2(points[i].distance_to(centers[nearest_center(points[i], centers)]), i))
@@ -387,7 +390,7 @@ func _farthest(points: PackedVector3Array, centers: PackedVector3Array) -> Dicti
 	var share := 0.0
 	for i in range(order.size() - 1, -1, -1):
 		share += _weights[int(order[i].y)]
-		if share >= SEED_SHARE: return { "distance": order[i].x, "index": int(order[i].y) }
+		if share >= smallest: return { "distance": order[i].x, "index": int(order[i].y) }
 	return { "distance": order[0].x, "index": int(order[0].y) }
 
 
