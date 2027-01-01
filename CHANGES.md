@@ -222,3 +222,6 @@
 - Turning the model makes the sheet out of date and looks for the face again if none was found.
 - Textures shared by many surfaces are read once; the alpha cutoff of the file is used.
 - "No face" chosen while the face is being looked for is respected.
+
+## Pixel artist - Beard at every size
+- The beard was drawn only from 192 px: it is now drawn at every frame size, in a tone that stands out from the skin, and it no longer vanishes when the head turns away from the eyes.

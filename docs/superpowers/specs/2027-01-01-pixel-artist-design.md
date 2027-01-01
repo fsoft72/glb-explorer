@@ -63,7 +63,7 @@ Fingers (from 192 px up): the skin weights of fingers are often wrong (they are 
 - A pixel first votes for its part, then for one zone inside that part, with a Gaussian window of 0.5 pixel. Areas below the minimum size join the neighbour they touch most, unless their color clearly contrasts with it: a small button stays, a speck of cloth does not.
 - **Skin** is the main zone around the face points; **hair** is the main zone above the brows that is not skin. No fixed skin color is assumed, so dark, green or metal faces work. Without face points no zone is treated as skin or hair.
 - On a head with face points, below 192 px, small zones on the face become skin. Zones covering more than 15% of the head (helmet, hat, mask) are kept.
-- **Beard** (from 192 px up): the lower face where the texture is clearly darker than skin becomes one solid zone, colored between skin and hair.
+- **Beard** (every size, in a darker tone below 192 px): the lower face where the texture is clearly darker than skin becomes one solid zone, colored between skin and hair.
 
 ### Model size
 Every depth and distance rule uses units relative to the model's bounding box, so a model 2 or 20 units tall gives the same drawing. Rotations set in the 3D Viewer are respected (some models arrive lying down).

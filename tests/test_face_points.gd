@@ -254,7 +254,7 @@ func _check_tiny_face() -> String:
 	return ""
 
 
-## Stubble becomes one even zone at 256 px and leaves no trace at 96 px.
+## Stubble becomes one even zone, darker than the skin, at every size.
 func _check_beard() -> String:
 	var points := _points()
 	var look := _look()
@@ -262,7 +262,7 @@ func _check_beard() -> String:
 	look.beard = stubble
 	look.has_beard = true
 	var colors := {}
-	for size: int in [256, 96]:
+	for size: int in [256, 128, 96, 64, 36]:
 		var frame := _head(size)
 		var nose := frame.project(Vector3(0.0, 0.065, 0.1)).y
 		var rng := RandomNumberGenerator.new()
@@ -273,16 +273,20 @@ func _check_beard() -> String:
 		artist.humanoid = true
 		var img := artist.draw(frame, _faces([frame], points)[0])
 		var chin := frame.project(Vector3(0.055, 0.02, 0.1))
-		var forehead := frame.project(Vector3(0.0, 0.09, 0.1))
+		var bare := frame.project(Vector3(0.055, 0.08, 0.1)) # cheek beside the eyes
 		var seen := {}
-		var reach := 2 if size == 256 else 1
+		var reach := 2 if size == 256 else 0
 		for dy in range(-reach, reach + 1):
 			for dx in range(-reach, reach + 1): seen[img.get_pixel(int(chin.x) + dx, int(chin.y) + dy)] = true
-		colors[size] = [seen, img.get_pixel(int(forehead.x), int(forehead.y))]
-	if colors[256][0].size() != 1: return "the beard is one even zone, got %d colors" % colors[256][0].size()
-	var beard: Color = colors[256][0].keys()[0]
-	if Oklab.from_srgb(beard).x > Oklab.from_srgb(colors[256][1]).x - 0.06: return "the beard is darker than the skin"
-	if not colors[96][0].has(colors[96][1]): return "no beard at 96 px"
+		if size == 128: # seen from behind the cheek the eyes are gone, the beard is not
+			var turned := _faces([frame], points)[0]
+			turned.eyes = [] as Array[String]
+			if artist.draw(frame, turned).get_pixel(int(chin.x), int(chin.y)) != img.get_pixel(int(chin.x), int(chin.y)): return "the beard stays when no eye is visible"
+		colors[size] = [seen, img.get_pixel(int(bare.x), int(bare.y))]
+	for size: int in colors:
+		if colors[size][0].size() != 1: return "the beard is one even zone, got %d colors at %d px" % [colors[size][0].size(), size]
+		var beard: Color = colors[size][0].keys()[0]
+		if Oklab.from_srgb(beard).x > Oklab.from_srgb(colors[size][1]).x - 0.06: return "the beard is darker than the skin at %d px: %s, %s" % [size, beard.to_html(), colors[size][1].to_html()]
 	return ""
 
 

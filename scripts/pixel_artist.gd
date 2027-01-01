@@ -24,7 +24,7 @@ const STRENGTH_STEPS := 4.0
 const INK := Vector3(0.0, 0.0, 0.0)
 const WHITE_FROM := 0.8 ## Lightness from which the lightest eye color counts as eye white.
 const FAR := 99.0
-const BEARD_AREA := 8
+const BEARD_AREA := 8 ## Smallest beard area from BIG_FROM up.
 const GLOSS_AREA := 60.0 ## Largest highlight in pixels, at 256 px.
 const ZONE_STRIDE := 64 ## Zone ids fit below this: combined id = part * ZONE_STRIDE + zone.
 const TONE_STRIDE := 8
@@ -92,7 +92,7 @@ func _init(zones: PackedVector3Array, settings: ArtistSettings, size: int, look:
 		_skin = look.skin_zone(zones)
 		_hair = look.hair_zone(zones)
 		_head_zones = look.zone_map(zones)
-		if look.has_beard and size >= BIG_FROM:
+		if look.has_beard:
 			_beard = zones.size()
 			_zones = zones.duplicate()
 			_zones.append(look.beard_zone())
@@ -198,7 +198,7 @@ func _choose_zones(frame: ArtistFrame, face: Dictionary) -> void:
 	_keep_features = not face.is_empty() and not simple
 	_keep_head = humanoid and _keep_features
 	if simple and not face.eyes.is_empty(): _clear_eye_band(ids, face)
-	if not simple and _beard >= 0 and not face.is_empty() and not face.eyes.is_empty(): _grow_beard(frame, ids, face)
+	if _beard >= 0 and not face.is_empty() and not face.steep: _grow_beard(frame, ids, face)
 	ids = PixelOps.cleanup(ids, _w, _min_area, _keep_detail, ZONE_STRIDE)
 	for cell in _cells: _zone[cell] = ids[cell] % ZONE_STRIDE
 
@@ -247,7 +247,7 @@ func _grow_beard(frame: ArtistFrame, ids: PackedInt32Array, face: Dictionary) ->
 				if light < _zones[_skin].x - FaceLook.BEARD_DARKER and light > hair_light: dark += 1
 		if frame.color[_source[cell]].x <= hair_light: continue # hair, or a collar
 		stubble[cell] = 1 if dark > count * 0.42 else 0
-	stubble = PixelOps.cleanup(stubble, _w, BEARD_AREA, func(_a: int, _b: int, _n: int) -> bool: return false)
+	stubble = PixelOps.cleanup(stubble, _w, BEARD_AREA if _size >= BIG_FROM else 3, func(_a: int, _b: int, _n: int) -> bool: return false)
 	for cell in _cells:
 		if stubble[cell] >= 0: ids[cell] = _part[cell] * ZONE_STRIDE + (_beard if stubble[cell] == 1 else _skin)
 
@@ -303,7 +303,10 @@ func _choose_tones(frame: ArtistFrame) -> void:
 		ids[cell] = (_part[cell] * ZONE_STRIDE + _zone[cell]) * TONE_STRIDE + tone
 	var smallest := maxi(2, roundi((_min_area - 1) * (1.0 - 0.65 * _detail)))
 	ids = PixelOps.cleanup(ids, _w, smallest, func(_a: int, _b: int, _n: int) -> bool: return false, TONE_STRIDE)
-	for cell in _cells: _tone[cell] = ids[cell] % TONE_STRIDE
+	for cell in _cells:
+		_tone[cell] = ids[cell] % TONE_STRIDE
+		# A lit beard of few pixels would look like skin.
+		if _zone[cell] == _beard and _size < BIG_FROM: _tone[cell] = mini(_tone[cell], (_tones - 1) / 2)
 
 
 ## One small highlight where a glossy surface mirrors the light. Shiny panels that face the light
