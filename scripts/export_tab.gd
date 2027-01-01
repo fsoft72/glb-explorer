@@ -58,6 +58,8 @@ var _analysis: ModelAnalysis = null ## Made when the artist first needs it, kept
 var _model: Dictionary = {} ## Result of the loader for the model shown.
 var _points: FacePoints = null
 var _look: FaceLook = null ## Colors of the face; null = no face is drawn.
+var _face_choice := 0 ## Incremented when the user decides about the face: a running search is dropped.
+var _last_pivot := Transform3D() ## Rotation of the model at the last check.
 var _face_ready := false ## The face of this model has been looked up.
 var _model_hash := ""
 var _face_dialog := FacePointsDialog.new()
@@ -273,7 +275,10 @@ func _process(_delta: float) -> void:
 	if _pending_radius > 0.0 and _view_container.size.x > 0.0 and _view_container.size.y > 0.0:
 		camera.frame(Vector3.ZERO, fit_radius(_pending_radius, _view_container.size))
 		_pending_radius = -1.0
-	var signature := [camera.transform, camera.fov, _view_container.size]
+	var pivot := _viewer.pivot.transform if _viewer != null else Transform3D()
+	if pivot != _last_pivot and _look == null: _face_ready = false # a model stood upright may show its face now
+	_last_pivot = pivot
+	var signature := [camera.transform, camera.fov, _view_container.size, pivot]
 	if signature == _last_signature: return
 	_last_signature = signature
 	if _has_model: _invalidate()
@@ -397,23 +402,26 @@ func _prepare_face() -> void:
 	if saved != null: await _take_points(saved, FACE_BY_HAND)
 	if saved != null or FacePoints.is_refused(get_model_hash()): return
 	var analysis := _analysis
+	var choice := _face_choice
 	status_label.text = "Looking for a face..."
 	var found := await _buffers.find_face()
-	if analysis != _analysis or found.points == null or found.confidence < FaceFinder.ENOUGH: return
+	if analysis != _analysis or choice != _face_choice or found.points == null or found.confidence < FaceFinder.ENOUGH: return
 	await _take_points(found.points, FACE_FOUND)
 
 
 ## Read the colors of a face and use it. Says so when the points do not lie on the model.
 func _take_points(points: FacePoints, state: String) -> void:
 	var analysis := _analysis
+	var choice := _face_choice
 	var view := await _buffers.render_points(points)
-	if analysis != _analysis: return # another model was opened meanwhile
+	if analysis != _analysis or choice != _face_choice: return # another model, or the user decided meanwhile
 	var look := FaceLook.from_view(view, points) if view != null else null
 	if look == null:
 		face_label.text = FACE_UNUSABLE
 		return
 	_points = points
 	_look = look
+	_face_ready = true
 	face_label.text = state
 
 
@@ -425,6 +433,7 @@ func get_model_hash() -> String:
 
 ## Use a face and, when it was chosen by hand, remember it for this model file.
 func use_face(points: FacePoints, look: FaceLook, by_hand: bool) -> void:
+	_face_choice += 1
 	_points = points
 	_look = look
 	_face_ready = true
@@ -435,6 +444,7 @@ func use_face(points: FacePoints, look: FaceLook, by_hand: bool) -> void:
 
 ## Draw no face on this model, and remember it.
 func remove_face() -> void:
+	_face_choice += 1
 	_points = null
 	_look = null
 	_face_ready = true
@@ -509,6 +519,7 @@ func _redraw() -> void:
 	var budget := 0
 	for frame in _data:
 		drawn.append(artist.draw(frame, {} if faces.is_empty() else faces[drawn.size()]))
+		frame.release()
 		budget += frame.size * frame.size
 		if budget < DRAW_CHUNK_PIXELS: continue
 		budget = 0
@@ -706,6 +717,7 @@ func _invalidate() -> void:
 	_cancel_drawing()
 	generation += 1
 	_stale = true
+	_data = [] # a new render follows: do not keep two in memory
 	export_button.disabled = true
 	status_label.text = "Updating preview..."
 	_debounce.start()

@@ -25,6 +25,7 @@ const INK := Vector3(0.0, 0.0, 0.0)
 const WHITE_FROM := 0.8 ## Lightness from which the lightest eye color counts as eye white.
 const FAR := 99.0
 const BEARD_AREA := 8
+const GLOSS_AREA := 60.0 ## Largest highlight in pixels, at 256 px.
 const ZONE_STRIDE := 64 ## Zone ids fit below this: combined id = part * ZONE_STRIDE + zone.
 const TONE_STRIDE := 8
 
@@ -107,6 +108,7 @@ func _init(zones: PackedVector3Array, settings: ArtistSettings, size: int, look:
 ## Draw one frame. The result is RGBA8 with hard alpha. `face` = the frame's entry of
 ## FacePoints.faces_for(), empty for no face.
 func draw(frame: ArtistFrame, face: Dictionary = {}) -> Image:
+	frame.unpack()
 	var image := Image.create(_size, _size, false, Image.FORMAT_RGBA8)
 	var shown := face if _look != null else {}
 	face_mask = PackedByteArray()
@@ -117,6 +119,7 @@ func draw(frame: ArtistFrame, face: Dictionary = {}) -> Image:
 	_choose_zones(frame, shown)
 	_choose_tones(frame)
 	for cell in _cells: _out[cell] = _ramps[_zone[cell]][_tone[cell] + 1]
+	if _size >= BIG_FROM: _draw_gloss(frame)
 	if _detail > 0.0 and _size >= MARKS_FROM: _draw_marks(frame)
 	if _inner != ArtistSettings.Inner.NONE and _settings.line_strength > 0.0: _draw_inner_lines(frame)
 	if not shown.is_empty(): _draw_face(frame, shown)
@@ -303,6 +306,22 @@ func _choose_tones(frame: ArtistFrame) -> void:
 	for cell in _cells: _tone[cell] = ids[cell] % TONE_STRIDE
 
 
+## One small highlight where a glossy surface mirrors the light. Shiny panels that face the light
+## as a whole, and single specks, get none.
+func _draw_gloss(frame: ArtistFrame) -> void:
+	var spots := PackedInt32Array()
+	spots.resize(_mask.size())
+	spots.fill(-1)
+	for cell in _cells: if not _head[cell] and frame.gloss[_source[cell]] >= 0.5: spots[cell] = 1
+	var areas := PixelOps.label(spots, _w, true)
+	var largest := GLOSS_AREA * _size * _size / (256.0 * 256.0)
+	for cell in _cells:
+		if spots[cell] < 0: continue
+		var area: int = areas.sizes[areas.labels[cell]]
+		if area < 3 or area > largest: continue
+		_out[cell] = _ramps[_zone[cell]][_tones].lerp(Vector3(1, 0, 0), 0.4)
+
+
 ## Redraw thin dark and light lines of the texture as strokes 1 px wide.
 func _draw_marks(frame: ArtistFrame) -> void:
 	var values := PackedFloat32Array()
@@ -421,7 +440,7 @@ func _between_fingers(line: PackedInt32Array) -> PackedByteArray:
 	out.resize(_mask.size())
 	if not humanoid or _size < BIG_FROM: return out
 	for cell in _cells:
-		if _part[cell] < ModelAnalysis.FIRST_FINGER: continue
+		if not _is_finger(_part[cell]): continue
 		for offset: int in [-1, -_w]:
 			if _mask[cell + offset] and _is_other_finger(_part[cell], _part[cell + offset]): out[cell] = 1
 		for offset in _around:
@@ -429,9 +448,14 @@ func _between_fingers(line: PackedInt32Array) -> PackedByteArray:
 	return out
 
 
+## True for the part of a finger.
+static func _is_finger(part: int) -> bool:
+	return part >= ModelAnalysis.FIRST_FINGER and part <= ModelAnalysis.LAST_FINGER
+
+
 ## True for two different fingers of one hand.
 static func _is_other_finger(a: int, b: int) -> bool:
-	return a != b and a >= ModelAnalysis.FIRST_FINGER and b >= ModelAnalysis.FIRST_FINGER and (a - ModelAnalysis.FIRST_FINGER) / 5 == (b - ModelAnalysis.FIRST_FINGER) / 5
+	return a != b and _is_finger(a) and _is_finger(b) and (a - ModelAnalysis.FIRST_FINGER) / 5 == (b - ModelAnalysis.FIRST_FINGER) / 5
 
 
 ## Color of a full inner line.
@@ -479,7 +503,7 @@ func _is_calm(cell: int) -> bool:
 ## True when level lines may be drawn on a cell (hands and fingers have their own rule).
 func _allows_level_lines(cell: int) -> bool:
 	if _is_calm(cell): return false
-	return not humanoid or not (_part[cell] == ModelAnalysis.Part.LEFT_HAND or _part[cell] == ModelAnalysis.Part.RIGHT_HAND or _part[cell] > ModelAnalysis.Part.TORSO)
+	return not humanoid or not (_part[cell] == ModelAnalysis.Part.LEFT_HAND or _part[cell] == ModelAnalysis.Part.RIGHT_HAND or _is_finger(_part[cell]))
 
 
 ## Small depth jumps beyond the slope of the surface. Strong ones go to `line`, weak ones to

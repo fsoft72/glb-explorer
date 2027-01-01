@@ -60,6 +60,7 @@ func _check_buffers() -> void:
 	var frames := await buffers.render(cam, VIEW, null, &"", PackedFloat32Array([0.0, 0.0]), 64, settings, func() -> bool: return false)
 	_expect(frames.size() == 2, "two frames rendered (%s)" % buffers.last_error)
 	if frames.is_empty(): return
+	for each in frames: each.unpack()
 	var frame := frames[0]
 	var zones := analysis.zones_for(settings.precision)
 	var cells: Array[Vector2i] = [Vector2i(16, 16), Vector2i(48, 16), Vector2i(15, 49), Vector2i(41, 48)]
@@ -79,7 +80,49 @@ func _check_buffers() -> void:
 	var same := frames[0].color == frames[1].color and frames[0].zone == frames[1].zone and frames[0].shade == frames[1].shade
 	_expect(same, "both frames are the same (no pass is one frame late)")
 	var again := await buffers.reduce_again(settings, func() -> bool: return false)
+	for each in again: each.unpack()
 	_expect(again.size() == 2 and again[0].color == frame.color and again[0].zone == frame.zone and again[0].shade == frame.shade and again[0].depth == frame.depth, "kept buffers give the same frame")
+	model.queue_free()
+
+
+## Roughness and glow: three balls side by side, glossy, dull and glowing.
+func _check_surfaces() -> void:
+	var model := Node3D.new()
+	for i in 3:
+		var material := StandardMaterial3D.new()
+		material.albedo_color = Color(0.3, 0.3, 0.3)
+		material.roughness = 0.1 if i == 0 else 0.9
+		material.emission_enabled = i == 2
+		material.emission = Color(0.4, 0.1, 0.1)
+		var ball := SphereMesh.new()
+		ball.radius = 0.3
+		ball.height = 0.6
+		ball.material = material
+		var mi := MeshInstance3D.new()
+		mi.mesh = ball
+		mi.position.x = (i - 1) * 0.65
+		model.add_child(mi)
+	root.add_child(model)
+	var buffers := ArtistBuffers.new()
+	root.add_child(buffers)
+	buffers.bind_model(model, [], ModelAnalysis.analyse(model, []))
+	var cam := Camera3D.new()
+	root.add_child(cam)
+	cam.position = Vector3(0, 0, 6)
+	cam.fov = rad_to_deg(2.0 * atan(1.0 / 6.0))
+	var frames := await buffers.render(cam, VIEW, null, &"", PackedFloat32Array([0.0]), 96, ArtistSettings.new(), func() -> bool: return false)
+	_expect(frames.size() == 1, "balls rendered (%s)" % buffers.last_error)
+	if frames.is_empty(): return
+	frames[0].unpack()
+	var mirrored := PackedFloat32Array([0.0, 0.0, 0.0])
+	var darkest := PackedFloat32Array([1.0, 1.0, 1.0])
+	for i in frames[0].part.size():
+		if frames[0].coverage[i] < 0.9: continue
+		var ball := clampi((i % 96) / 32, 0, 2)
+		mirrored[ball] += frames[0].gloss[i]
+		darkest[ball] = minf(darkest[ball], frames[0].shade[i])
+	_expect(mirrored[0] >= 2.0 and mirrored[1] == 0.0 and mirrored[2] == 0.0, "only the glossy ball mirrors the light: %s" % mirrored)
+	_expect(darkest[2] >= 0.5 and darkest[1] < 0.0, "a glowing ball has no shadow: %s" % darkest)
 	model.queue_free()
 
 
@@ -222,7 +265,9 @@ func _init() -> void:
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(OUT_DIR))
 	if OS.has_environment("ARTIST_FACES"): FacePoints.folder = OS.get_environment("ARTIST_FACES")
 	var args := OS.get_cmdline_user_args()
-	if args.size() == 1 and args[0] == "buffers": await _check_buffers()
+	if args.size() == 1 and args[0] == "buffers":
+		await _check_buffers()
+		await _check_surfaces()
 	elif args.size() >= 2: await _make_sheets(args)
 	else: print("see the header of this file for the arguments")
 	quit(1 if _failures > 0 else 0)

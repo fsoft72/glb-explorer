@@ -24,9 +24,15 @@ var shade := PackedFloat32Array() ## Light from the geometry, about -1..1.
 var relief := PackedFloat32Array() ## Texture lightness relative to its zone.
 var mark := PackedFloat32Array() ## Thin lines of the texture: negative = dark, positive = light.
 var fold := PackedFloat32Array() ## Strength of a concave crease.
+var gloss := PackedFloat32Array() ## Share of the pixel with a reflection of the light on a glossy surface.
 var part := PackedInt32Array()
 var zone := PackedInt32Array()
 var color := PackedVector3Array() ## Mean unlit color (Oklab).
+
+var _packed := PackedByteArray() ## Compressed image of the reduce shader, empty for frames made by hand.
+var _packed_length := 0
+var _depth_span := 1.0
+var _box := Rect2i() ## Result of used_rect() for a packed frame.
 
 
 ## Empty frame (nothing covered).
@@ -34,18 +40,24 @@ static func create(frame_size: int) -> ArtistFrame:
 	var out := ArtistFrame.new()
 	out.size = frame_size
 	out.pixel_size = ModelAnalysis.NORMAL_SIDE / DEFAULT_FILL / frame_size
-	var count := frame_size * frame_size
-	out.coverage.resize(count)
-	out.thin.resize(count)
-	out.depth.resize(count)
-	out.shade.resize(count)
-	out.relief.resize(count)
-	out.mark.resize(count)
-	out.fold.resize(count)
-	out.part.resize(count)
-	out.zone.resize(count)
-	out.color.resize(count)
+	out._allocate()
 	return out
+
+
+## Make zero-filled arrays.
+func _allocate() -> void:
+	var count := size * size
+	coverage.resize(count)
+	thin.resize(count)
+	depth.resize(count)
+	shade.resize(count)
+	relief.resize(count)
+	mark.resize(count)
+	fold.resize(count)
+	gloss.resize(count)
+	part.resize(count)
+	zone.resize(count)
+	color.resize(count)
 
 
 ## Place of a point given relative to the anchor: x and y in pixels, z = depth as in `depth`.
@@ -70,6 +82,7 @@ func place_like(view: Dictionary) -> void:
 
 ## Box of the pixels that are at least half covered.
 func used_rect() -> Rect2i:
+	if not _packed.is_empty(): return _box
 	var low := Vector2i(size, size)
 	var high := Vector2i(-1, -1)
 	for y in size:
@@ -86,33 +99,73 @@ static func is_valid(image: Image, frame_size: int) -> bool:
 	return image.get_pixel(frame_size * 3, 0).b8 == SIGNATURE
 
 
-## Read the image written by the reduce shader: five square tiles side by side.
-## `depth_span` = normalized depth of the value 1.0.
-static func decode(image: Image, frame_size: int, depth_span: float, pixel: float) -> ArtistFrame:
-	var out := create(frame_size)
+## Frame that keeps the image written by the reduce shader (five square tiles side by side) in
+## compressed form: 128 frames of 512 px would need 1.5 GB as arrays. `depth_span` = normalized
+## depth of the value 1.0. The arrays are made by unpack().
+static func pack(image: Image, frame_size: int, depth_span: float, pixel: float) -> ArtistFrame:
+	var out := ArtistFrame.new()
+	out.size = frame_size
 	out.pixel_size = pixel
 	var data := image.get_data()
-	var tile := frame_size * 4
-	for y in frame_size:
-		for x in frame_size:
-			var at := (y * frame_size * TILES + x) * 4
-			if data[at + 2] == 0: continue
-			var i := y * frame_size + x
-			out.part[i] = data[at]
-			out.zone[i] = data[at + 1]
-			out.coverage[i] = data[at + 2] / 255.0
-			at += tile
-			out.depth[i] = (data[at] * 256 + data[at + 1]) / 65535.0 * depth_span
-			out.thin[i] = data[at + 2] / 255.0
-			at += tile
-			out.shade[i] = ((data[at] * 256 + data[at + 1]) / 65535.0 * 2.0 - 1.0) * SHADE_RANGE
-			out.relief[i] = _signed(data[at + 2], RELIEF_RANGE)
-			at += tile
-			out.mark[i] = _signed(data[at], MARK_RANGE)
-			out.fold[i] = data[at + 1] / 255.0 * FOLD_RANGE
-			at += tile
-			out.color[i] = Oklab.from_srgb(Color8(data[at], data[at + 1], data[at + 2]))
+	out._packed = data.compress(FileAccess.COMPRESSION_ZSTD)
+	out._packed_length = data.size()
+	out._depth_span = depth_span
+	out._box = _covered_box(data, frame_size)
 	return out
+
+
+## Same, with the arrays ready.
+static func decode(image: Image, frame_size: int, depth_span: float, pixel: float) -> ArtistFrame:
+	var out := pack(image, frame_size, depth_span, pixel)
+	out.unpack()
+	return out
+
+
+## Box of the pixels of the first tile that are at least half covered.
+static func _covered_box(data: PackedByteArray, frame_size: int) -> Rect2i:
+	var low := Vector2i(frame_size, frame_size)
+	var high := Vector2i(-1, -1)
+	for y in frame_size:
+		var row := y * frame_size * TILES * 4 + 2
+		for x in frame_size:
+			if data[row + x * 4] < 128: continue
+			low = Vector2i(mini(low.x, x), mini(low.y, y))
+			high = Vector2i(maxi(high.x, x), y)
+	return Rect2i(low, high - low + Vector2i.ONE) if high.x >= 0 else Rect2i()
+
+
+## Free the arrays of a packed frame until the next unpack().
+func release() -> void:
+	if _packed.is_empty(): return
+	for values in [coverage, thin, depth, shade, relief, mark, fold, gloss, part, zone, color]: values.clear()
+
+
+## Make the arrays of a packed frame.
+func unpack() -> void:
+	if _packed.is_empty() or not coverage.is_empty(): return
+	_allocate()
+	var data := _packed.decompress(_packed_length, FileAccess.COMPRESSION_ZSTD)
+	var tile := size * 4
+	for y in size:
+		for x in size:
+			var at := (y * size * TILES + x) * 4
+			if data[at + 2] == 0: continue
+			var i := y * size + x
+			part[i] = data[at]
+			zone[i] = data[at + 1]
+			coverage[i] = data[at + 2] / 255.0
+			at += tile
+			depth[i] = (data[at] * 256 + data[at + 1]) / 65535.0 * _depth_span
+			thin[i] = data[at + 2] / 255.0
+			at += tile
+			shade[i] = ((data[at] * 256 + data[at + 1]) / 65535.0 * 2.0 - 1.0) * SHADE_RANGE
+			relief[i] = _signed(data[at + 2], RELIEF_RANGE)
+			at += tile
+			mark[i] = _signed(data[at], MARK_RANGE)
+			fold[i] = data[at + 1] / 255.0 * FOLD_RANGE
+			if i > 0: gloss[i] = data[at + 2] / 255.0 # the first pixel holds the signature
+			at += tile
+			color[i] = Oklab.from_srgb(Color8(data[at], data[at + 1], data[at + 2]))
 
 
 ## Signed value of a byte where 128 is zero.

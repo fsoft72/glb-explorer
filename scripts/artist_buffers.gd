@@ -5,6 +5,7 @@ extends Node
 ## Three cameras write color, normal and depth + part at several times the frame size; canvas
 ## passes reduce them to one small image per frame.
 
+const CHANNELS: Array[Vector4] = [Vector4(1, 0, 0, 0), Vector4(0, 1, 0, 0), Vector4(0, 0, 1, 0), Vector4(0, 0, 0, 1), Vector4(0.3333, 0.3333, 0.3333, 0)] ## By BaseMaterial3D.TextureChannel.
 const GBUFFER_SHADER := preload("res://shaders/artist_gbuffer.gdshader")
 const CLASSIFY_SHADER := preload("res://shaders/artist_classify.gdshader")
 const PARTS_SHADER := preload("res://shaders/artist_parts.gdshader")
@@ -47,6 +48,7 @@ var _head_skeleton := -1 ## Skeleton and bone that carry the face points; -1 = t
 var _head_bone := -1
 var _sources: Array[MeshInstance3D] = []
 var _copies: Array[MeshInstance3D] = []
+var _holders: Array[Dictionary] = [] ## Per mesh: bone that carries it, see _find_holder().
 var _materials: Array[ShaderMaterial] = []
 var _busy := false
 var _kept: Array[Dictionary] = [] ## Per frame: { images: [color, normal, data], depth_span, pixel }.
@@ -88,6 +90,7 @@ func bind_model(root: Node3D, skeletons: Array, analysis: ModelAnalysis) -> void
 	_humanoid.clear()
 	_sources.clear()
 	_copies.clear()
+	_holders.clear()
 	_materials.clear()
 	drop_kept()
 	_root = root
@@ -156,7 +159,7 @@ func reduce_again(settings: ArtistSettings, is_cancelled: Callable) -> Array[Art
 			if not is_cancelled.call(): last_error = NO_IMAGE
 			out.clear()
 			break
-		out.append(ArtistFrame.decode(image, _kept_size, entry.depth_span, entry.pixel))
+		out.append(ArtistFrame.pack(image, _kept_size, entry.depth_span, entry.pixel))
 		out[-1].place_like(entry.view)
 	_busy = false
 	return out
@@ -240,6 +243,7 @@ func _take_rest_pose() -> bool:
 	if not is_instance_valid(_root) or _copies.is_empty(): return false
 	sync_poses()
 	for copy in _skeleton_copies: copy.reset_bone_poses()
+	_place_copies()
 	await get_tree().process_frame # lets the copied skeletons update
 	return is_instance_valid(_root)
 
@@ -387,10 +391,34 @@ func sync_poses(scales: Dictionary = {}) -> void:
 	for i in _sources.size():
 		var from := _sources[i]
 		var to := _copies[i]
-		to.global_transform = from.global_transform
 		to.visible = from.is_visible_in_tree()
 		for shape in mini(from.get_blend_shape_count(), to.get_blend_shape_count()):
 			to.set_blend_shape_value(shape, from.get_blend_shape_value(shape))
+	_place_copies()
+
+
+## Put the mesh copies where their originals are. A mesh carried by a bone follows the copied
+## skeleton instead, so it grows with the head or the hand that holds it.
+func _place_copies() -> void:
+	for i in _sources.size():
+		var holder := _holders[i]
+		if holder.is_empty():
+			_copies[i].global_transform = _sources[i].global_transform
+			continue
+		var skeleton := _skeleton_copies[holder.skeleton]
+		var offset: Transform3D = holder.node.global_transform.affine_inverse() * _sources[i].global_transform
+		_copies[i].global_transform = skeleton.global_transform * skeleton.get_bone_global_pose(holder.bone) * offset
+
+
+## Bone that carries a rigid mesh: { node (BoneAttachment3D), skeleton (index), bone }, or empty.
+func _find_holder(mesh: MeshInstance3D) -> Dictionary:
+	var node := mesh.get_parent()
+	while node != null and node != _root:
+		var holder := node as BoneAttachment3D
+		var index := _skeletons.find(holder.get_skeleton()) if holder != null else -1
+		if index >= 0 and holder.bone_idx >= 0: return { "node": holder, "skeleton": index, "bone": holder.bone_idx }
+		node = node.get_parent()
+	return {}
 
 
 ## Extra scale of a bone: only the first bone of a part, the ones below it follow.
@@ -470,14 +498,25 @@ func _copy_mesh(source: MeshInstance3D, mesh: Mesh, surface_part: int) -> void:
 	if skeleton_index >= 0:
 		copy.skin = source.skin
 		copy.skeleton = copy.get_path_to(_skeleton_copies[skeleton_index])
+	var holder := {} if is_skinned else _find_holder(source)
 	for surface in mesh.get_surface_count():
+		var part := mini(surface_part + surface, ModelAnalysis.LAST_PART)
+		if not holder.is_empty(): part = _bone_part(holder.skeleton, holder.bone)
+		elif _analysis.humanoid: part = ModelAnalysis.loose_part(part)
 		var material := _make_material(ModelAnalysis.surface_material(source, mesh, surface))
 		material.set_shader_parameter("has_bone_parts", is_skinned)
-		material.set_shader_parameter("surface_part", float(mini(surface_part + surface, ModelAnalysis.LAST_PART)))
+		material.set_shader_parameter("surface_part", float(part))
 		copy.set_surface_override_material(surface, material)
 		_materials.append(material)
 	_sources.append(source)
 	_copies.append(copy)
+	_holders.append(holder)
+
+
+## Part of a bone. In the model of a person, the bones of anything else are loose parts.
+func _bone_part(skeleton_index: int, bone: int) -> int:
+	var part: int = _analysis.bone_parts[skeleton_index][bone]
+	return ModelAnalysis.loose_part(part) if _analysis.humanoid and not _humanoid[skeleton_index] else part
 
 
 ## Data shader that hides the same sides as the original material.
@@ -502,6 +541,10 @@ func _make_material(source: Material) -> ShaderMaterial:
 	if base.albedo_texture != null: out.set_shader_parameter("albedo_tex", base.albedo_texture)
 	out.set_shader_parameter("use_vertex_color", base.vertex_color_use_as_albedo)
 	out.set_shader_parameter("cutout", base.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED)
+	out.set_shader_parameter("cutoff", ModelAnalysis.alpha_cutoff(base))
+	out.set_shader_parameter("roughness", base.roughness)
+	if base.roughness_texture != null: out.set_shader_parameter("roughness_tex", base.roughness_texture)
+	out.set_shader_parameter("roughness_channel", CHANNELS[base.roughness_texture_channel])
 	out.set_shader_parameter("uv_scale", Vector2(base.uv1_scale.x, base.uv1_scale.y))
 	out.set_shader_parameter("uv_offset", Vector2(base.uv1_offset.x, base.uv1_offset.y))
 	if base.emission_enabled:
@@ -519,7 +562,7 @@ func _add_bone_parts(mesh: ArrayMesh, skin: Skin, skeleton_index: int) -> ArrayM
 	for bind in skin.get_bind_count():
 		var bone := skin.get_bind_bone(bind)
 		if bone < 0: bone = skeleton.find_bone(skin.get_bind_name(bind))
-		bind_parts.append(bone_parts[bone] if bone >= 0 else ModelAnalysis.Part.TORSO)
+		bind_parts.append(_bone_part(skeleton_index, bone) if bone >= 0 else ModelAnalysis.Part.TORSO)
 	var fingers := _hand_joints(skin, skeleton)
 	var out := ArrayMesh.new()
 	out.blend_shape_mode = mesh.blend_shape_mode
@@ -611,7 +654,7 @@ func _render_locked(source: Camera3D, view_size: Vector2, player: AnimationPlaye
 			out.clear()
 			break
 		var view := { "anchor": _cameras[0].global_transform.affine_inverse() * _anchor(), "lens": tan(deg_to_rad(_cameras[0].fov) * 0.5), "depth_start": depth.start, "depth_scale": _analysis.scale }
-		out.append(ArtistFrame.decode(image, size, span, pixel))
+		out.append(ArtistFrame.pack(image, size, span, pixel))
 		out[-1].place_like(view)
 		if keep: _kept.append({ "images": full, "depth_span": span, "pixel": pixel, "view": view })
 	_kept_size = size

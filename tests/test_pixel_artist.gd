@@ -231,7 +231,41 @@ func _run() -> String:
 	# Nothing is left over from the frame drawn before, whatever its size.
 	var other := _frame(96, Rect2i(30, 30, 12, 9), ORANGE)
 	if artist.draw(other).get_data() != PixelArtist.new(_zones, _settings(), 96).draw(other).get_data(): return "a frame must not depend on the one drawn before"
+	for check: Callable in [_check_gloss, _check_packing]:
+		var error: String = check.call()
+		if error != "": return error
 	return _check_finger_line()
+
+
+## Glossy surfaces get one small highlight from 192 px, flat shiny panels none.
+func _check_gloss() -> String:
+	for size: int in [256, 96]:
+		var frame := _frame(size, Rect2i(10, 10, 70, 70))
+		for y in range(20, 23): for x in range(20, 24): frame.gloss[y * size + x] = 1.0
+		for y in range(40, 70): for x in range(40, 70): frame.gloss[y * size + x] = 1.0
+		var img := PixelArtist.new(_zones, _settings({"outer": false}), size).draw(frame)
+		var plain := _light(img, 30, 30)
+		if (_light(img, 21, 21) > plain + 0.05) != (size == 256): return "a highlight at 256 px only, wrong at %d" % size
+		if absf(_light(img, 55, 55) - plain) > 0.01: return "a large shiny panel is not a highlight"
+	return ""
+
+
+## Packed frames keep only the compressed image; drawing unpacks them.
+func _check_packing() -> String:
+	var size := 32
+	var img := Image.create(size * ArtistFrame.TILES, size, false, Image.FORMAT_RGBA8)
+	img.fill_rect(Rect2i(8, 4, 10, 20), Color8(2, GRAY, 255))
+	img.fill_rect(Rect2i(size * 2 + 8, 4, 10, 20), Color8(160, 0, 128))
+	img.fill_rect(Rect2i(size * 3 + 8, 4, 10, 20), Color8(128, 0, 0))
+	var frame := ArtistFrame.pack(img, size, 4.0, 0.05)
+	if not frame.coverage.is_empty(): return "a packed frame has no arrays"
+	if frame.used_rect() != Rect2i(8, 4, 10, 20): return "the box is known without unpacking: %s" % frame.used_rect()
+	var artist := PixelArtist.new(_zones, _settings({}), size)
+	var first := artist.draw(frame)
+	frame.release()
+	if not frame.coverage.is_empty() or first.get_used_rect().size.x < 10: return "release() frees the arrays"
+	if artist.draw(frame).get_data() != first.get_data(): return "a released frame draws the same again"
+	return ""
 
 
 ## Neighbouring fingers get one soft line from 192 px, no dark one.

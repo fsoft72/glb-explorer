@@ -214,3 +214,11 @@
 - Tiny faces: the pair of eyes moves to the nearest place where both fit, so no eye is lost at 36 px.
 - One-sided surfaces seen from behind stay hidden, as in the 3D Viewer.
 - `tools/artist_check.gd` can draw variants of the settings below each other.
+
+## Pixel artist - Fixes after the final review
+- Rigid meshes carried by the bones of a person (hats, weapons, segmented bodies) belong to the right body part and grow with it at small sizes.
+- Frame data is kept compressed: 128 frames of 512 px take about 45 MB instead of 1.5 GB.
+- Glossy surfaces get small highlights from 192 px; glowing surfaces are not darkened by shadows.
+- Turning the model makes the sheet out of date and looks for the face again if none was found.
+- Textures shared by many surfaces are read once; the alpha cutoff of the file is used.
+- "No face" chosen while the face is being looked for is respected.

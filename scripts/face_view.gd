@@ -42,7 +42,7 @@ func up() -> Vector3:
 
 ## Body part of a pixel.
 func part_at(pixel: Vector2) -> int:
-	return roundi((data.get_pixelv(Vector2i(pixel)).b8 - 64) / 8.0)
+	return floori((data.get_pixelv(Vector2i(pixel)).b8 - 64) / 8.0) # the lower bits are surface flags
 
 
 ## Mean color (Oklab) of the covered pixels in a square of half side `reach`.

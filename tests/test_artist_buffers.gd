@@ -69,6 +69,56 @@ func _check_proportions(buffers: ArtistBuffers) -> String:
 	return ""
 
 
+## Rigid meshes on the bones of a person follow the enlarged bone and belong to its part.
+func _check_attached(buffers: ArtistBuffers) -> String:
+	var skeleton := Skeleton3D.new()
+	for bone: String in ["Hips", "Head", "LeftHand", "RightHand", "LeftFoot", "RightFoot"]:
+		var index := skeleton.add_bone(bone)
+		if index > 0: skeleton.set_bone_parent(index, 0)
+		skeleton.set_bone_rest(index, Transform3D(Basis.IDENTITY, Vector3(0, index, 0)))
+	skeleton.reset_bone_poses()
+	var model := Node3D.new()
+	var holder := BoneAttachment3D.new()
+	var hat := MeshInstance3D.new()
+	var prop := MeshInstance3D.new()
+	hat.mesh = BoxMesh.new()
+	prop.mesh = BoxMesh.new()
+	hat.position = Vector3(0, 0.2, 0)
+	model.add_child(skeleton)
+	skeleton.add_child(holder)
+	holder.bone_name = "Head"
+	holder.add_child(hat)
+	model.add_child(prop)
+	root.add_child(model)
+	buffers.bind_model(model, [skeleton], ModelAnalysis.analyse(model, [skeleton]))
+	buffers.sync_poses(ArtistBuffers.part_scales(ArtistSettings.new(), 36))
+	var parts := {}
+	var places := {}
+	for i in buffers.get_copies().size():
+		var copy := buffers.get_copies()[i]
+		parts[buffers._sources[i]] = copy.get_surface_override_material(0).get_shader_parameter("surface_part")
+		places[buffers._sources[i]] = copy.global_transform
+	if parts[hat] != float(ModelAnalysis.Part.HEAD): return "a hat belongs to the head, got part %s" % parts[hat]
+	if parts[prop] <= ModelAnalysis.LAST_FINGER: return "a loose mesh is no body part, got %s" % parts[prop]
+	if not places[hat].is_equal_approx(Transform3D(Basis.from_scale(Vector3.ONE * 1.75), Vector3(0, 1.35, 0))): return "a hat grows with the head: %s" % places[hat]
+	if not places[prop].is_equal_approx(Transform3D.IDENTITY): return "a loose mesh stays in place"
+	model.free()
+	return ""
+
+
+## The data material keeps the alpha cutoff, the roughness and its texture channel.
+func _check_surface_values(buffers: ArtistBuffers) -> String:
+	var source := StandardMaterial3D.new()
+	source.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+	source.alpha_scissor_threshold = 0.2
+	source.roughness = 0.3
+	source.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_GREEN
+	var material := buffers._make_material(source)
+	if not is_equal_approx(material.get_shader_parameter("cutoff"), 0.2): return "the cutoff of the file is used"
+	if not is_equal_approx(material.get_shader_parameter("roughness"), 0.3) or material.get_shader_parameter("roughness_channel") != Vector4(0, 1, 0, 0): return "roughness and its channel are passed on"
+	return ""
+
+
 ## Sides the viewer hides are hidden here too (a one-sided cape seen from behind).
 func _check_hidden_sides(buffers: ArtistBuffers) -> String:
 	var wanted := { BaseMaterial3D.CULL_BACK: "cull_back", BaseMaterial3D.CULL_FRONT: "cull_front", BaseMaterial3D.CULL_DISABLED: "cull_disabled" }
@@ -176,6 +226,8 @@ func _run() -> String:
 	if not await _wait_done(120) or _frames.size() != 3: return "the next model should render after a freed one"
 	var error := _check_finger_vertices(buffers)
 	if error == "": error = _check_hidden_sides(buffers)
+	if error == "": error = _check_attached(buffers)
+	if error == "": error = _check_surface_values(buffers)
 	if error == "": error = await _check_no_face(buffers)
 	return error if error != "" else _check_proportions(buffers)
 

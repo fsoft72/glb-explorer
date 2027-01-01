@@ -40,7 +40,7 @@ void fragment() {
 				best = i;
 			}
 		}
-		float part = round((textureLod(data_tex, UV, 0.0).b * 255.0 - 64.0) / 8.0);
+		float part = floor((round(textureLod(data_tex, UV, 0.0).b * 255.0) - 64.0) / 8.0);
 		COLOR = vec4(float(best) / 255.0, part / 255.0, clamp(lab.x - zones[best].x + 0.5, 0.0, 1.0), 1.0);
 	}
 }

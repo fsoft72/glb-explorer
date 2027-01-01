@@ -57,7 +57,7 @@ void fragment() {
 			covered += w;
 			int part = clamp(int(round(c.g * 255.0)), 0, MAX_PARTS - 1);
 			votes[part] += vote_w[x] * vote_w[y];
-			bool is_finger = part >= 12;
+			bool is_finger = part >= 12 && part <= 21;
 			if (is_finger || part == 3 || part == 4) {
 				hand += w;
 			}

@@ -15,6 +15,9 @@ func _distinct_colors(img: Image) -> int:
 ## Buffers that always fail, to check that the reason reaches the user.
 class BrokenBuffers extends ArtistBuffers:
 	var searches := 0
+	var on_search := Callable() ## What the user does while the search runs.
+	var confidence := 0.59
+	var views := 0
 
 	func render(_source: Camera3D, _view_size: Vector2, _player: AnimationPlayer, _anim: StringName, _times: PackedFloat32Array, _size: int, _settings: ArtistSettings, _is_cancelled: Callable) -> Array[ArtistFrame]:
 		last_error = "test failure"
@@ -22,7 +25,12 @@ class BrokenBuffers extends ArtistBuffers:
 
 	func find_face() -> Dictionary:
 		searches += 1
-		return { "points": FacePoints.from_clicks(Vector3.ZERO, Vector3.RIGHT), "confidence": 0.59, "view": null }
+		if on_search.is_valid(): on_search.call()
+		return { "points": FacePoints.from_clicks(Vector3.ZERO, Vector3.RIGHT), "confidence": confidence, "view": null }
+
+	func render_points(_points: FacePoints) -> FaceView:
+		views += 1
+		return null
 
 
 ## Choose a drawing mode as the user would.
@@ -187,6 +195,21 @@ func _check_artist(main: Control, tab: ExportTab) -> String:
 	if broken.searches != 1 or tab.face_label.text != "not found": return "a doubtful face is not used: %d, %s" % [broken.searches, tab.face_label.text]
 	await tab.render_now()
 	if broken.searches != 1: return "the face is looked for once per model"
+	# Turning the model makes the sheet old, frees its data and is a new chance to find the face.
+	tab.set_artist_frames(_artist_data(64, 2))
+	await tab.wait_drawing()
+	if tab.is_stale(): return "fresh frames are not stale"
+	main.viewer.set_model_rotation(Vector3(0, 90, 0))
+	for i in 2: await process_frame
+	if not tab.is_stale() or not tab.export_button.disabled: return "a rotated model needs a new sheet"
+	if not tab._data.is_empty(): return "the data of an old sheet is freed"
+	broken.confidence = 1.0
+	broken.on_search = tab.remove_face
+	await tab.render_now()
+	if broken.searches != 2: return "a rotated model is searched again, got %d" % broken.searches
+	if tab.face_label.text != "none" or broken.views != 0: return "No face during the search wins, got " + tab.face_label.text
+	FacePoints.forget(tab.get_model_hash())
+	main.viewer.set_model_rotation(Vector3.ZERO)
 	tab._buffers = working
 	broken.queue_free()
 	return ""

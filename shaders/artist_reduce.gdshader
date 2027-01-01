@@ -2,13 +2,16 @@ shader_type canvas_item;
 render_mode unshaded, blend_disabled;
 // Final data of a frame: five tiles side by side, read by ArtistFrame.decode().
 // 0: part, zone, coverage | 1: depth (16 bit), thin | 2: shade (16 bit), relief
-// 3: mark, fold, signature | 4: mean unlit color
+// 3: mark, fold, gloss (signature in the first pixel) | 4: mean unlit color
 
 const int MAX_REACH = 24;
 const int MAX_ZONES = 25;
 const int MAX_SAMPLES = 64;
 const float LEVELS = 191.0;
 const vec3 KEY_DIRECTION = vec3(-0.5498, 0.6198, 0.5598); // view space: top left, towards the viewer
+const vec3 MIRROR_DIRECTION = vec3(-0.3113, 0.3509, 0.8832); // halfway between the light and the viewer
+const float MIRRORED = 0.985; // cosine from which a glossy surface mirrors the light
+const float GLOW_SHADE = 0.55; // glowing surfaces are never darker than this
 const float SHADE_RANGE = 2.0;
 const float RELIEF_RANGE = 0.2;
 const float MARK_RANGE = 0.25;
@@ -57,6 +60,26 @@ float depth_at(ivec2 at) {
 // View-space normal of a texel.
 vec3 normal_at(ivec2 at) {
 	return normalize((texelFetch(normal_tex, at, 0).rgb - 0.625) / 0.375);
+}
+
+// Surface flags of a texel: 1 = glossy, 2 = glowing.
+int flags_at(ivec2 at) {
+	return (int(round(texelFetch(data_tex, at, 0).b * 255.0)) - 64) % 8;
+}
+
+// Share of the pixel in which a glossy surface mirrors the light.
+float gloss(ivec2 middle) {
+	float found = 0.0;
+	int half_cell = cell / 2;
+	for (int y = -half_cell; y < half_cell; y++) {
+		for (int x = -half_cell; x < half_cell; x++) {
+			ivec2 at = middle + ivec2(x, y);
+			if (is_covered(at) && flags_at(at) % 2 == 1 && dot(normal_at(at), MIRROR_DIRECTION) > MIRRORED) {
+				found += 1.0;
+			}
+		}
+	}
+	return found / float(cell * cell);
 }
 
 // 0..1 value as two bytes.
@@ -139,6 +162,7 @@ vec2 shade_and_relief(ivec2 middle, int part) {
 	float light_w = 0.0;
 	float relief = 0.0;
 	float relief_w = 0.0;
+	float glowing = 0.0;
 	float here = 0.0;
 	float here_w = 0.0;
 	for (int y = -reach; y < reach; y++) {
@@ -156,6 +180,7 @@ vec2 shade_and_relief(ivec2 middle, int part) {
 			float w = sy * box_weight(float(x) + 0.5, shade_sigma);
 			light += w * dot(normal_at(at), KEY_DIRECTION);
 			light_w += w;
+			glowing += flags_at(at) >= 2 ? w : 0.0;
 			here += w * depth_at(at);
 			here_w += w;
 			w = ry * box_weight(float(x) + 0.5, relief_sigma);
@@ -183,7 +208,9 @@ vec2 shade_and_relief(ivec2 middle, int part) {
 		}
 	}
 	float deeper = around_w > 0.0 ? here / here_w - around / around_w : 0.0;
-	return vec2(light / light_w - occlusion * clamp(deeper / occlusion_depth, 0.0, 1.0), relief / max(relief_w, 1e-5));
+	float shade = light / light_w - occlusion * clamp(deeper / occlusion_depth, 0.0, 1.0);
+	shade = mix(shade, max(shade, GLOW_SHADE), glowing / light_w);
+	return vec2(shade, relief / max(relief_w, 1e-5));
 }
 
 // Texture lightness of the pixel minus that of its wide surroundings.
@@ -287,12 +314,12 @@ void fragment() {
 			vec2 s = shade_and_relief(middle, part);
 			result = vec3(two_bytes(s.x / SHADE_RANGE * 0.5 + 0.5), signed_byte(s.y, RELIEF_RANGE));
 		} else if (tile == 3) {
-			result = vec3(signed_byte(texture_mark(middle), MARK_RANGE), clamp(fold(middle) / FOLD_RANGE, 0.0, 1.0), 0.0);
+			result = vec3(signed_byte(texture_mark(middle), MARK_RANGE), clamp(fold(middle) / FOLD_RANGE, 0.0, 1.0), gloss(middle));
 		} else {
 			result = mean_color(middle);
 		}
 	}
-	if (tile == 3) {
+	if (tile == 3 && pixel == ivec2(0)) {
 		result.b = SIGNATURE;
 	}
 	COLOR = vec4(result, 1.0);

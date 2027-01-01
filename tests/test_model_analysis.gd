@@ -133,6 +133,15 @@ func _check_ramps() -> String:
 	return ""
 
 
+## A texture shared by many surfaces is read once.
+func _check_shared_texture() -> String:
+	var texture := ImageTexture.create_from_image(Image.create(8, 8, false, Image.FORMAT_RGBA8))
+	var cache := {}
+	var first := ModelAnalysis._small_image(texture, cache)
+	if first == null or cache.size() != 1 or not is_same(first, ModelAnalysis._small_image(texture, cache)): return "the same texture is decoded again"
+	return ""
+
+
 ## Fingers are told apart by the nearest bone segment, never by the weights.
 func _check_fingers() -> String:
 	var skeleton := Skeleton3D.new()
@@ -156,7 +165,7 @@ func _check_fingers() -> String:
 
 ## Run all checks; returns an error message, or "" when everything passes.
 func _run() -> String:
-	for check in [_check_parts, _check_zones, _check_ramps, _check_fingers]:
+	for check in [_check_parts, _check_zones, _check_ramps, _check_shared_texture, _check_fingers]:
 		var err: String = check.call()
 		if err != "": return err
 	var rig: Dictionary = MODEL_LOADER.load_glb("res://samples/rig.glb")

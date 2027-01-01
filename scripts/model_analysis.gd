@@ -7,6 +7,7 @@ enum Part { NONE, HEAD, NECK, LEFT_HAND, RIGHT_HAND, LEFT_ARM, RIGHT_ARM, LEFT_F
 const FIRST_CHAIN_PART := 2 ## 1 stays reserved for a head.
 const LAST_PART := 23
 const FIRST_FINGER := 12 ## Five left fingers, then five right ones, thumb first.
+const LAST_FINGER := 21 ## Above it: parts of a person's model that are not the person.
 const FINGERS: Array[String] = ["thumb", "index", "middle", "ring", "pinky"]
 const FINGER_JOINTS := 4
 const NORMAL_SIDE := 1.9 ## Largest side of the model in normalized units.
@@ -227,9 +228,10 @@ func _sample_colors(root: Node3D) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = SAMPLE_SEED
 	var merged := {}
+	var images := {} # textures are often shared by many surfaces
 	for surface in surfaces:
 		var count := maxi(ceili(SAMPLE_COUNT * surface.area / total), 200)
-		_sample_surface(surface, count, surface.area / total / count, rng, merged)
+		_sample_surface(surface, count, surface.area / total / count, rng, merged, images)
 	var sum := 0.0
 	for key in merged: sum += merged[key][1]
 	for key in merged:
@@ -275,12 +277,13 @@ static func _corner(arrays: Array, corner: int) -> int:
 
 
 ## Add `count` random surface points of a surface to `merged` (grid cell to [color sum, weight]).
-static func _sample_surface(surface: Dictionary, count: int, weight: float, rng: RandomNumberGenerator, merged: Dictionary) -> void:
+## `images` keeps the textures read so far, see _small_image().
+static func _sample_surface(surface: Dictionary, count: int, weight: float, rng: RandomNumberGenerator, merged: Dictionary, images: Dictionary) -> void:
 	var base := surface.material as BaseMaterial3D
 	var albedo := base.albedo_color if base != null else Color.WHITE
-	var texture := _small_image(base.albedo_texture) if base != null else null
+	var texture := _small_image(base.albedo_texture, images) if base != null else null
 	var glow := base.emission * base.emission_energy_multiplier if base != null and base.emission_enabled else Color.BLACK
-	var glow_texture := _small_image(base.emission_texture) if base != null and base.emission_enabled else null
+	var glow_texture := _small_image(base.emission_texture, images) if base != null and base.emission_enabled else null
 	var arrays: Array = surface.arrays
 	var uvs = arrays[Mesh.ARRAY_TEX_UV]
 	var tints = arrays[Mesh.ARRAY_COLOR] if base == null or base.vertex_color_use_as_albedo else null
@@ -303,7 +306,7 @@ static func _sample_surface(surface: Dictionary, count: int, weight: float, rng:
 		if base != null: uv = uv * Vector2(base.uv1_scale.x, base.uv1_scale.y) + Vector2(base.uv1_offset.x, base.uv1_offset.y)
 		if texture != null and uvs != null: color *= _texel(texture, uv)
 		if tints != null: color *= tint
-		if base != null and base.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED and color.a < 0.5: continue
+		if base != null and base.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED and color.a < alpha_cutoff(base): continue
 		if glow != Color.BLACK: color += glow * (_texel(glow_texture, uv) if glow_texture != null and uvs != null else Color.WHITE)
 		var lab := Oklab.from_srgb(color.clamp())
 		var cell := Vector3i((lab * COLOR_WEIGHTS / SAMPLE_GRID).round())
@@ -312,9 +315,26 @@ static func _sample_surface(surface: Dictionary, count: int, weight: float, rng:
 		merged[cell][1] += weight
 
 
+## Alpha below which a texel of a transparent material is not drawn.
+static func alpha_cutoff(base: BaseMaterial3D) -> float:
+	return base.alpha_scissor_threshold if base.transparency == BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR else 0.5
+
+
+## Part of a mesh or bone that does not belong to the person in the model.
+static func loose_part(index: int) -> int:
+	return LAST_FINGER + 1 + index % (LAST_PART - LAST_FINGER)
+
+
 ## Readable, averaged copy of a texture, or null when there is none or it cannot be read.
-static func _small_image(texture: Texture2D) -> Image:
+## `cache` (texture to image) avoids reading the same texture twice.
+static func _small_image(texture: Texture2D, cache: Dictionary) -> Image:
 	if texture == null: return null
+	if not cache.has(texture): cache[texture] = _read_small(texture)
+	return cache[texture]
+
+
+## Same, without the cache.
+static func _read_small(texture: Texture2D) -> Image:
 	var image := texture.get_image()
 	if image == null or image.is_empty(): return null
 	image = image.duplicate()
