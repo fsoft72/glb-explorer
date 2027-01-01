@@ -178,3 +178,7 @@
 ## Pixel artist - Task 1
 - Removed the Style dropdown, fixed palettes and dither (`pixel_styles.gd`, parts of `palette_builder.gd`, `tools/palette_compare.gd`). The color reducer keeps its algorithm.
 - `samples/.gdignore`: local models are no longer imported by the editor or the tests.
+
+## Pixel artist - Task 2
+- `scripts/model_analysis.gd`: body part of every bone (by name for a person, by bone chain otherwise), color zones sampled from the model surface, hue-shifted tone ramps.
+- `scripts/pixel_ops.gd`, `scripts/oklab.gd`, `scripts/artist_settings.gd`: grid operations, color conversion, settings and values by frame size.
