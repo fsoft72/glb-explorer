@@ -17,7 +17,8 @@ uniform vec2 uv_scale = vec2(1.0);
 uniform vec2 uv_offset = vec2(0.0);
 uniform bool use_vertex_color = false;
 uniform bool cutout = false;
-uniform bool has_bone_parts = false; // part id per vertex in CUSTOM0.w
+uniform bool has_bone_parts = false; // part per vertex in CUSTOM0.x, with fingers in CUSTOM0.y
+uniform bool split_fingers = false;
 uniform float surface_part = 2.0;
 uniform float depth_start = 0.0; // view distance stored as 0
 uniform float depth_span = 10.0;
@@ -26,7 +27,7 @@ varying flat float part;
 varying vec4 tint;
 
 void vertex() {
-	part = has_bone_parts ? CUSTOM0.w : surface_part;
+	part = has_bone_parts ? (split_fingers ? CUSTOM0.y : CUSTOM0.x) : surface_part;
 	tint = use_vertex_color ? COLOR : vec4(1.0);
 	UV = UV * uv_scale + uv_offset;
 }

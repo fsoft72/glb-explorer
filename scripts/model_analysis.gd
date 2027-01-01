@@ -6,6 +6,9 @@ enum Part { NONE, HEAD, NECK, LEFT_HAND, RIGHT_HAND, LEFT_ARM, RIGHT_ARM, LEFT_F
 
 const FIRST_CHAIN_PART := 2 ## 1 stays reserved for a head.
 const LAST_PART := 23
+const FIRST_FINGER := 12 ## Five left fingers, then five right ones, thumb first.
+const FINGERS: Array[String] = ["thumb", "index", "middle", "ring", "pinky"]
+const FINGER_JOINTS := 4
 const NORMAL_SIDE := 1.9 ## Largest side of the model in normalized units.
 const SAMPLE_COUNT := 20000
 const SAMPLE_TEXTURE_SIDE := 512 ## Textures are averaged down to this, so weave and noise do not become zones.
@@ -65,6 +68,50 @@ static func is_humanoid(skeleton: Skeleton3D) -> bool:
 	for part in [Part.HEAD, Part.LEFT_HAND, Part.RIGHT_HAND, Part.LEFT_FOOT, Part.RIGHT_FOOT]:
 		if not named.has(part): return false
 	return true
+
+
+## Bones of every finger from the palm outwards: ten lists, left thumb to right pinky. A hand
+## whose five fingers are not all there gets empty lists.
+static func finger_chains(skeleton: Skeleton3D) -> Array[PackedInt32Array]:
+	var out: Array[PackedInt32Array] = []
+	for i in FINGERS.size() * 2: out.append(PackedInt32Array())
+	for bone in parents_first(skeleton):
+		var hand := part_for_bone(skeleton.get_bone_name(bone))
+		if hand != Part.LEFT_HAND and hand != Part.RIGHT_HAND: continue
+		var text := skeleton.get_bone_name(bone).to_lower()
+		for i in FINGERS.size():
+			if not text.contains(FINGERS[i]): continue
+			var chain := i + (FINGERS.size() if hand == Part.RIGHT_HAND else 0)
+			if out[chain].size() < FINGER_JOINTS: out[chain].append(bone)
+			break
+	for first: int in [0, FINGERS.size()]:
+		var fingers := out.slice(first, first + FINGERS.size())
+		if fingers.all(func(chain: PackedInt32Array) -> bool: return chain.size() >= 2): continue
+		for i in FINGERS.size(): out[first + i] = PackedInt32Array()
+	return out
+
+
+## Joint positions of a finger completed to FINGER_JOINTS by going straight on.
+static func finger_joints(found: PackedVector3Array) -> PackedVector3Array:
+	var out := found.duplicate()
+	while out.size() >= 2 and out.size() < FINGER_JOINTS: out.append(out[-1] * 2.0 - out[-2])
+	return out
+
+
+## Finger (0 = thumb) whose bones are nearest to a point of the rest pose, -1 for the palm.
+static func finger_at(point: Vector3, joints: Array[PackedVector3Array]) -> int:
+	var best := INF
+	var found := -1
+	for finger in joints.size():
+		for j in joints[finger].size() - 1:
+			var from := joints[finger][j]
+			var along := joints[finger][j + 1] - from
+			var position := (point - from).dot(along) / maxf(along.length_squared(), 1e-12)
+			var distance := point.distance_to(from + along * clampf(position, 0.0, 1.0))
+			if distance >= best: continue
+			best = distance
+			found = -1 if j == 0 and position < 0.0 else finger
+	return found
 
 
 ## Tones of a zone from dark to light; entry 0 is its line color. Shadows turn cooler and a bit

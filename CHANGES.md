@@ -206,3 +206,8 @@
 
 ## Pixel artist - Task 8
 - `scripts/face_finder.gd`: finds the eyes and the mouth on a front view of the head. Used only when it is sure enough; "Face points..." corrects it. Models without a skeleton are searched near the top of the figure.
+
+## Pixel artist - Task 9
+- Fingers are told apart from 192 px by the nearest finger bone in the rest pose (skin weights are often wrong), with one soft line between neighbours and open gaps.
+- Beard and stubble become one solid zone from 192 px, when the lower face is clearly darker than the skin.
+- Big heads use the real face features at smaller sizes too, hair locks are drawn, and lips are no longer mistaken for hair.

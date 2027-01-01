@@ -499,7 +499,7 @@ func _make_material(source: Material) -> ShaderMaterial:
 	return out
 
 
-## Copy of a skinned mesh with, per vertex, its rest position and the part of its strongest bone.
+## Copy of a skinned mesh with, per vertex, the part of its strongest bone and its finger.
 func _add_bone_parts(mesh: ArrayMesh, skin: Skin, skeleton_index: int) -> ArrayMesh:
 	var skeleton := _skeletons[skeleton_index] as Skeleton3D
 	var bone_parts := _analysis.bone_parts[skeleton_index]
@@ -508,36 +508,59 @@ func _add_bone_parts(mesh: ArrayMesh, skin: Skin, skeleton_index: int) -> ArrayM
 		var bone := skin.get_bind_bone(bind)
 		if bone < 0: bone = skeleton.find_bone(skin.get_bind_name(bind))
 		bind_parts.append(bone_parts[bone] if bone >= 0 else ModelAnalysis.Part.TORSO)
+	var fingers := _hand_joints(skin, skeleton)
 	var out := ArrayMesh.new()
 	out.blend_shape_mode = mesh.blend_shape_mode
 	for shape in mesh.get_blend_shape_count(): out.add_blend_shape(mesh.get_blend_shape_name(shape))
 	for surface in mesh.get_surface_count():
 		var arrays := mesh.surface_get_arrays(surface)
-		arrays[Mesh.ARRAY_CUSTOM0] = _vertex_parts(arrays, bind_parts)
+		arrays[Mesh.ARRAY_CUSTOM0] = _vertex_parts(arrays, bind_parts, fingers)
 		var flags := mesh.surface_get_format(surface) & Mesh.ARRAY_FLAG_USE_8_BONE_WEIGHTS
-		flags |= Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT
+		flags |= Mesh.ARRAY_CUSTOM_RG_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT
 		out.add_surface_from_arrays(mesh.surface_get_primitive_type(surface), arrays, mesh.surface_get_blend_shape_arrays(surface), {}, flags)
 	return out
 
 
-## Rest position (xyz) and part id (w) of every vertex.
-func _vertex_parts(arrays: Array, bind_parts: PackedInt32Array) -> PackedFloat32Array:
+## Finger joints of each hand (hand part to five lists) in the space of the mesh.
+func _hand_joints(skin: Skin, skeleton: Skeleton3D) -> Dictionary:
+	var out := {}
+	if not ModelAnalysis.is_humanoid(skeleton): return out
+	var places := {}
+	for bind in skin.get_bind_count():
+		var bone := skin.get_bind_bone(bind)
+		if bone < 0: bone = skeleton.find_bone(skin.get_bind_name(bind))
+		places[bone] = skin.get_bind_pose(bind).affine_inverse().origin
+	var chains := ModelAnalysis.finger_chains(skeleton)
+	for side in 2:
+		var joints: Array[PackedVector3Array] = []
+		for chain in chains.slice(side * 5, side * 5 + 5):
+			var found := PackedVector3Array()
+			for bone in chain: if places.has(bone): found.append(places[bone])
+			if found.size() >= 2: joints.append(ModelAnalysis.finger_joints(found))
+		if joints.size() == 5: out[ModelAnalysis.Part.LEFT_HAND + side] = joints
+	return out
+
+
+## Two values per vertex: its part, and the part with fingers told apart. Finger weights are often
+## wrong, so a vertex of a hand joins the nearest finger of `fingers` (see _hand_joints()).
+func _vertex_parts(arrays: Array, bind_parts: PackedInt32Array, fingers: Dictionary) -> PackedFloat32Array:
 	var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 	var has_bones: bool = arrays[Mesh.ARRAY_BONES] != null and arrays[Mesh.ARRAY_WEIGHTS] != null
 	var bones := PackedInt32Array(arrays[Mesh.ARRAY_BONES]) if has_bones else PackedInt32Array()
 	var weights := PackedFloat32Array(arrays[Mesh.ARRAY_WEIGHTS]) if has_bones else PackedFloat32Array()
 	var per_vertex := bones.size() / maxi(vertices.size(), 1)
 	var out := PackedFloat32Array()
-	out.resize(vertices.size() * 4)
+	out.resize(vertices.size() * 2)
 	for v in vertices.size():
 		var first := v * per_vertex
 		var best := first
 		for k in range(first + 1, first + per_vertex): if weights[k] > weights[best]: best = k
-		var position := vertices[v]
-		out[v * 4] = position.x
-		out[v * 4 + 1] = position.y
-		out[v * 4 + 2] = position.z
-		out[v * 4 + 3] = bind_parts[bones[best]] if per_vertex > 0 else ModelAnalysis.Part.TORSO
+		var part: int = bind_parts[bones[best]] if per_vertex > 0 else ModelAnalysis.Part.TORSO
+		out[v * 2] = part
+		out[v * 2 + 1] = part
+		if not fingers.has(part): continue
+		var finger := ModelAnalysis.finger_at(vertices[v], fingers[part])
+		if finger >= 0: out[v * 2 + 1] = ModelAnalysis.FIRST_FINGER + (part - ModelAnalysis.Part.LEFT_HAND) * 5 + finger
 	return out
 
 
@@ -642,6 +665,8 @@ func _prepare_reduction(size: int, settings: ArtistSettings, depth_span: float) 
 		material.set_shader_parameter("vote_sigma", cell * 0.5 * (1.0 - 0.45 * precise))
 	_parts_material.set_shader_parameter("cover_sigma", cell * (0.42 - 0.16 * precise))
 	_parts_material.set_shader_parameter("humanoid", _analysis.humanoid)
+	_parts_material.set_shader_parameter("split_fingers", size >= BIG_FROM)
+	for material in _materials: material.set_shader_parameter("split_fingers", size >= BIG_FROM)
 	_reduce_material.set_shader_parameter("shade_sigma", cell * (1.3 if size >= BIG_FROM else 0.9) * (1.0 - 0.55 * precise))
 	_reduce_material.set_shader_parameter("relief_sigma", cell * 0.4)
 	_reduce_material.set_shader_parameter("occlusion", ArtistSettings.values_for(size).occlusion)

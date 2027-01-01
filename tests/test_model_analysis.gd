@@ -133,9 +133,30 @@ func _check_ramps() -> String:
 	return ""
 
 
+## Fingers are told apart by the nearest bone segment, never by the weights.
+func _check_fingers() -> String:
+	var skeleton := Skeleton3D.new()
+	skeleton.add_bone("LeftHand")
+	for finger in ["Thumb", "Index", "Middle", "Ring", "Pinky"]:
+		for i in range(1, 4):
+			var bone := skeleton.add_bone("LeftHand%s%d" % [finger, i])
+			skeleton.set_bone_parent(bone, 0 if i == 1 else bone - 1)
+	var chains := ModelAnalysis.finger_chains(skeleton)
+	if chains.size() != 10 or chains[1] != PackedInt32Array([4, 5, 6]) or not chains[6].is_empty(): return "finger bones in order, left thumb to right pinky: %s" % [chains]
+	var joints: Array[PackedVector3Array] = []
+	for i in 5: joints.append(ModelAnalysis.finger_joints(PackedVector3Array([Vector3(i, 1, 0), Vector3(i, 2, 0), Vector3(i, 3, 0)])))
+	if joints[0].size() != 4 or not joints[0][3].is_equal_approx(Vector3(0, 4, 0)): return "a missing finger tip is added: %s" % joints[0]
+	if ModelAnalysis.finger_at(Vector3(1.3, 2.5, 0.1), joints) != 1: return "a point near the second index segment is the index"
+	if ModelAnalysis.finger_at(Vector3(3.9, 4.2, 0.0), joints) != 4: return "a point past the tip stays with its finger"
+	if ModelAnalysis.finger_at(Vector3(2.0, 0.2, 0.0), joints) != -1: return "a point before the first joint is the palm"
+	if ModelAnalysis.finger_at(Vector3.ZERO, [] as Array[PackedVector3Array]) != -1: return "a hand without finger bones stays one part"
+	skeleton.free()
+	return ""
+
+
 ## Run all checks; returns an error message, or "" when everything passes.
 func _run() -> String:
-	for check in [_check_parts, _check_zones, _check_ramps]:
+	for check in [_check_parts, _check_zones, _check_ramps, _check_fingers]:
 		var err: String = check.call()
 		if err != "": return err
 	var rig: Dictionary = MODEL_LOADER.load_glb("res://samples/rig.glb")

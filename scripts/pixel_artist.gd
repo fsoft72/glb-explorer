@@ -24,6 +24,7 @@ const STRENGTH_STEPS := 4.0
 const INK := Vector3(0.0, 0.0, 0.0)
 const WHITE_FROM := 0.8 ## Lightness from which the lightest eye color counts as eye white.
 const FAR := 99.0
+const BEARD_AREA := 8
 const ZONE_STRIDE := 64 ## Zone ids fit below this: combined id = part * ZONE_STRIDE + zone.
 const TONE_STRIDE := 8
 
@@ -47,6 +48,8 @@ var _look: FaceLook = null
 var _head_zones := PackedInt32Array() ## Zone drawn on a head with a face instead of each zone.
 var _skin_ramp := PackedVector3Array()
 var _hair := -1
+var _skin := -1
+var _beard := -1 ## Extra zone for the beard, -1 without one.
 var _border := PackedByteArray() ## zone * ZONE_STRIDE + zone: 1 when the two need a line between them.
 
 # State of the frame being drawn (cropped grid).
@@ -57,6 +60,8 @@ var _around := PackedInt32Array() ## Index offsets of the 4 neighbours.
 var _cells := PackedInt32Array() ## Cells inside the figure.
 var _mask := PackedByteArray()
 var _head := PackedByteArray() ## Cells of a head with a face.
+var _keep_features := false ## The head is drawn with its real features.
+var _keep_head := false ## Small areas of the head are kept: its real features are drawn.
 var _source := PackedInt32Array() ## Cell to frame index.
 var _part := PackedInt32Array()
 var _zone := PackedInt32Array()
@@ -82,17 +87,20 @@ func _init(zones: PackedVector3Array, settings: ArtistSettings, size: int, look:
 	elif _tones == 3 and precise >= 0.5: _tones = 4
 	elif _tones == 5 and precise >= 1.0: _tones = 7
 	_look = look
-	var skin := -1
 	if look != null:
-		skin = look.skin_zone(zones)
+		_skin = look.skin_zone(zones)
 		_hair = look.hair_zone(zones)
 		_head_zones = look.zone_map(zones)
-	for i in zones.size():
-		var ramp := ModelAnalysis.ramp(zones[i], _tones, i == skin)
-		if i == skin: _skin_ramp = ramp
+		if look.has_beard and size >= BIG_FROM:
+			_beard = zones.size()
+			_zones = zones.duplicate()
+			_zones.append(look.beard_zone())
+	for i in _zones.size():
+		var ramp := ModelAnalysis.ramp(_zones[i], _tones, i == _skin or i == _beard)
+		if i == _skin: _skin_ramp = ramp
 		_ramps.append(ramp)
 		_palette.append_array(ramp)
-	_family = _make_families(zones)
+	_family = _make_families(_zones)
 	_find_borders()
 
 
@@ -184,7 +192,10 @@ func _choose_zones(frame: ArtistFrame, face: Dictionary) -> void:
 		var zone := mini(frame.zone[_source[cell]], _zones.size() - 1)
 		if simple and _head[cell]: zone = _head_zones[zone]
 		ids[cell] = _part[cell] * ZONE_STRIDE + zone
+	_keep_features = not face.is_empty() and not simple
+	_keep_head = humanoid and _keep_features
 	if simple and not face.eyes.is_empty(): _clear_eye_band(ids, face)
+	if not simple and _beard >= 0 and not face.is_empty() and not face.eyes.is_empty(): _grow_beard(frame, ids, face)
 	ids = PixelOps.cleanup(ids, _w, _min_area, _keep_detail, ZONE_STRIDE)
 	for cell in _cells: _zone[cell] = ids[cell] % ZONE_STRIDE
 
@@ -204,14 +215,38 @@ func _find_head(frame: ArtistFrame, face: Dictionary) -> void:
 ## the strokes draw the eyes later.
 func _clear_eye_band(ids: PackedInt32Array, face: Dictionary) -> void:
 	if _hair < 0 or _head_zones[_hair] != _hair: return
-	var skin := _look.skin_zone(_zones)
 	var apart := Vector2(face.eye_a.x - face.eye_b.x, face.eye_a.y - face.eye_b.y).length()
 	var box := Rect2(face.eye_a.x, face.eye_a.y, 0.0, 0.0)
 	for key: String in ["eye_a0", "eye_a1", "eye_b", "eye_b0", "eye_b1"]: box = box.expand(Vector2(face[key].x, face[key].y))
 	box = box.grow_individual(0.0, apart * FacePoints.BROW_UP, 0.0, apart * FacePoints.BROW_UP)
 	for cell in _cells:
 		if not _head[cell] or ids[cell] % ZONE_STRIDE != _hair: continue
-		if box.has_point(Vector2(cell % _w + _origin.x + 0.5, cell / _w + _origin.y + 0.5)): ids[cell] += skin - _hair
+		if box.has_point(Vector2(cell % _w + _origin.x + 0.5, cell / _w + _origin.y + 0.5)): ids[cell] += _skin - _hair
+
+
+## The lower face becomes even skin, with one solid beard zone where the texture is clearly darker.
+func _grow_beard(frame: ArtistFrame, ids: PackedInt32Array, face: Dictionary) -> void:
+	var line: float = (face.eye_a.y + face.eye_b.y + face.mouth0.y + face.mouth1.y) * 0.25 + 0.5
+	var hair_light := _zones[_hair].x + 0.03 if _hair >= 0 else 0.0
+	var stubble := PackedInt32Array() # 1 = beard, 0 = skin, -1 = not the lower face
+	stubble.resize(ids.size())
+	stubble.fill(-1)
+	for cell in _cells:
+		if not _head[cell] or cell / _w + _origin.y + 0.5 < line: continue
+		var dark := 0
+		var count := 0
+		for dy in range(-1, 2):
+			for dx in range(-1, 2):
+				var next := cell + dy * _w + dx
+				if not _mask[next] or not _head[next]: continue
+				var light := frame.color[_source[next]].x
+				count += 1
+				if light < _zones[_skin].x - FaceLook.BEARD_DARKER and light > hair_light: dark += 1
+		if frame.color[_source[cell]].x <= hair_light: continue # hair, or a collar
+		stubble[cell] = 1 if dark > count * 0.42 else 0
+	stubble = PixelOps.cleanup(stubble, _w, BEARD_AREA, func(_a: int, _b: int, _n: int) -> bool: return false)
+	for cell in _cells:
+		if stubble[cell] >= 0: ids[cell] = _part[cell] * ZONE_STRIDE + (_beard if stubble[cell] == 1 else _skin)
 
 
 ## Draw eyes, brows and mouth, and remember where and with which eye colors.
@@ -245,7 +280,9 @@ func _remember_eye_colors(dark: Vector3, light: Vector3) -> void:
 
 ## True when a small area stands out enough from its neighbour to be worth keeping.
 func _keep_detail(id: int, other: int, area: int) -> bool:
-	if _detail <= 0.0 or area < 2: return false
+	if area < 2: return false
+	if _keep_head and id / ZONE_STRIDE == ModelAnalysis.Part.HEAD: return true # locks, lips, scars
+	if _detail <= 0.0: return false
 	return _zones[id % ZONE_STRIDE].distance_to(_zones[other % ZONE_STRIDE]) > 0.20 - 0.08 * _detail
 
 
@@ -278,7 +315,7 @@ func _draw_marks(frame: ArtistFrame) -> void:
 		ids.fill(-1)
 		var found := false
 		for cell in _cells:
-			if _head[cell]: continue
+			if _is_calm(cell): continue
 			var v := values[cell] * direction
 			if v <= maxf(0.085 - 0.035 * _detail, busy[cell] * (1.9 - 0.5 * _detail)): continue
 			if not (_mask[cell - 1] and _mask[cell + 1] and _mask[cell - _w] and _mask[cell + _w]): continue
@@ -363,17 +400,38 @@ func _draw_inner_lines(frame: ArtistFrame) -> void:
 		if _size >= FOLDS_FROM:
 			_find_folds(frame, line, soft)
 			_mark_color_borders(line)
+	var between := _between_fingers(line)
 	var areas := PixelOps.label(line, _w, true)
 	var shortest := 2 if _size <= SMALL_SIZE else 3
 	var strength := roundf(_settings.line_strength * STRENGTH_STEPS) / STRENGTH_STEPS
 	var before := _out.duplicate()
 	for cell in _cells:
-		if line[cell] > 0 and areas.sizes[areas.labels[cell]] >= shortest:
+		if between[cell]: _out[cell] = before[cell].lerp(_ramps[_zone[cell]][0].lerp(_ramps[_zone[cell]][1], 0.4), strength)
+		elif line[cell] > 0 and areas.sizes[areas.labels[cell]] >= shortest:
 			_out[cell] = before[cell].lerp(_line_color(cell), strength)
 		elif soft[cell]:
 			_out[cell] = before[cell].lerp(_soft_color(cell), strength)
 		elif _tone[cell] < _tones - 1 and _is_step_rim(cell, steps, frame.pixel_size):
 			_out[cell] = before[cell].lerp(_ramps[_zone[cell]][_tone[cell] + 2], strength)
+
+
+## One soft line between neighbouring fingers instead of the full one.
+func _between_fingers(line: PackedInt32Array) -> PackedByteArray:
+	var out := PackedByteArray()
+	out.resize(_mask.size())
+	if not humanoid or _size < BIG_FROM: return out
+	for cell in _cells:
+		if _part[cell] < ModelAnalysis.FIRST_FINGER: continue
+		for offset: int in [-1, -_w]:
+			if _mask[cell + offset] and _is_other_finger(_part[cell], _part[cell + offset]): out[cell] = 1
+		for offset in _around:
+			if _mask[cell + offset] and _is_other_finger(_part[cell], _part[cell + offset]): line[cell] = -1
+	return out
+
+
+## True for two different fingers of one hand.
+static func _is_other_finger(a: int, b: int) -> bool:
+	return a != b and a >= ModelAnalysis.FIRST_FINGER and b >= ModelAnalysis.FIRST_FINGER and (a - ModelAnalysis.FIRST_FINGER) / 5 == (b - ModelAnalysis.FIRST_FINGER) / 5
 
 
 ## Color of a full inner line.
@@ -412,9 +470,15 @@ func _mark_overlaps(line: PackedInt32Array) -> void:
 			elif all and _size >= FOLDS_FROM and not other_part and other_zone and _zones[_zone[next]].x - _zones[_zone[cell]].x > 0.10 + 0.12 * _detail: line[cell] = 1
 
 
+## True for the cells of a face that get no marks and no level lines: the whole head when it is
+## drawn in a simple way, only its skin and beard when its real features are drawn.
+func _is_calm(cell: int) -> bool:
+	return _head[cell] == 1 and (not _keep_features or _zone[cell] == _skin or _zone[cell] == _beard)
+
+
 ## True when level lines may be drawn on a cell (hands and fingers have their own rule).
 func _allows_level_lines(cell: int) -> bool:
-	if _head[cell]: return false
+	if _is_calm(cell): return false
 	return not humanoid or not (_part[cell] == ModelAnalysis.Part.LEFT_HAND or _part[cell] == ModelAnalysis.Part.RIGHT_HAND or _part[cell] > ModelAnalysis.Part.TORSO)
 
 

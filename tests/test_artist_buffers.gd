@@ -69,6 +69,21 @@ func _check_proportions(buffers: ArtistBuffers) -> String:
 	return ""
 
 
+## Vertices carry their part, and the finger found from the rest position whatever the weights say.
+func _check_finger_vertices(buffers: ArtistBuffers) -> String:
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = PackedVector3Array([Vector3(1, 2.5, 0), Vector3(0, 9, 0)])
+	arrays[Mesh.ARRAY_BONES] = PackedInt32Array([0, 0, 0, 0, 1, 0, 0, 0])
+	arrays[Mesh.ARRAY_WEIGHTS] = PackedFloat32Array([1, 0, 0, 0, 1, 0, 0, 0])
+	var joints: Array[PackedVector3Array] = [PackedVector3Array([Vector3(0, 1, 0), Vector3(0, 2, 0), Vector3(0, 3, 0), Vector3(0, 4, 0)]), PackedVector3Array([Vector3(1, 1, 0), Vector3(1, 2, 0), Vector3(1, 3, 0), Vector3(1, 4, 0)])]
+	var parts := PackedInt32Array([ModelAnalysis.Part.LEFT_HAND, ModelAnalysis.Part.TORSO])
+	var got := buffers._vertex_parts(arrays, parts, { ModelAnalysis.Part.LEFT_HAND: joints })
+	if got != PackedFloat32Array([3, 13, 11, 11]): return "part and finger part of each vertex: %s" % got
+	if buffers._vertex_parts(arrays, parts, {}) != PackedFloat32Array([3, 3, 11, 11]): return "no finger bones, one part per hand"
+	return ""
+
+
 ## Without a usable picture there is no face and no crash.
 func _check_no_face(buffers: ArtistBuffers) -> String:
 	var found: Dictionary = await buffers.find_face()
@@ -146,7 +161,8 @@ func _run() -> String:
 	buffers.bind_model(plain.root, [], ModelAnalysis.analyse(plain.root, []))
 	_render(buffers, cam, null, never)
 	if not await _wait_done(120) or _frames.size() != 3: return "the next model should render after a freed one"
-	var error := await _check_no_face(buffers)
+	var error := _check_finger_vertices(buffers)
+	if error == "": error = await _check_no_face(buffers)
 	return error if error != "" else _check_proportions(buffers)
 
 

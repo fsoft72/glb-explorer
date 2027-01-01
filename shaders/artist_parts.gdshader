@@ -12,6 +12,7 @@ uniform int cell = 8; // texels per pixel side
 uniform float vote_sigma = 2.0; // texels
 uniform float cover_sigma = 2.0;
 uniform bool humanoid = false;
+uniform bool split_fingers = false; // keeps the gaps between fingers open
 
 // Share of a pixel-wide box, blurred by sigma, at a distance from its center.
 float box_weight(float distance_to_center, float sigma) {
@@ -38,6 +39,8 @@ void fragment() {
 	float covered = 0.0;
 	float total = 0.0;
 	float thin = 0.0;
+	float hand = 0.0; // smoothed share of hands
+	float inside_count = 0.0;
 	int limit = frame_size * cell;
 	for (int y = 0; y < 2 * reach; y++) {
 		for (int x = 0; x < 2 * reach; x++) {
@@ -54,9 +57,16 @@ void fragment() {
 			covered += w;
 			int part = clamp(int(round(c.g * 255.0)), 0, MAX_PARTS - 1);
 			votes[part] += vote_w[x] * vote_w[y];
+			bool is_finger = part >= 12;
+			if (is_finger || part == 3 || part == 4) {
+				hand += w;
+			}
 			ivec2 inside = abs(at * 2 + 1 - ivec2(center) * 2);
-			if (humanoid && part >= 3 && part <= 6 && inside.x < cell && inside.y < cell) {
-				thin += 1.0;
+			if (inside.x < cell && inside.y < cell) {
+				inside_count += 1.0;
+				if (humanoid && (is_finger || (part >= 3 && part <= 6))) {
+					thin += 1.0;
+				}
 			}
 		}
 	}
@@ -66,5 +76,9 @@ void fragment() {
 			best = i;
 		}
 	}
-	COLOR = vec4(float(best) / 255.0, covered / total, thin / float(cell * cell), 1.0);
+	float coverage = covered / total;
+	if (humanoid && split_fingers && hand / total > 0.15) {
+		coverage = inside_count / float(cell * cell);
+	}
+	COLOR = vec4(float(best) / 255.0, coverage, thin / float(cell * cell), 1.0);
 }

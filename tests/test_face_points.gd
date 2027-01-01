@@ -141,6 +141,12 @@ func _check_layout() -> String:
 	if changes != 6: return "a full spin passes 6 views, got %d" % changes
 	if not faces[36].eyes.is_empty(): return "no eyes on the back of the head"
 	if faces[0].eyes.size() != 2 or faces[18].eyes.size() != 1: return "two eyes in front, one in profile"
+	# A turning bust: its eyes are big in front, so the whole sheet uses the real features.
+	var bust: Array[ArtistFrame] = []
+	for n in 8:
+		bust.append(_head(64, 0.0, n * 45.0))
+		bust[-1].anchor = Transform3D(bust[-1].anchor.basis.scaled(Vector3.ONE * 4.0), bust[-1].anchor.origin)
+	for face in _faces(bust, points): if not face.real: return "a bust uses its real features in every view"
 	# One wild frame is ignored.
 	var still: Array[ArtistFrame] = []
 	for n in 8: still.append(_head(64, 0.0, 60.0 if n == 4 else 0.0))
@@ -209,6 +215,48 @@ func _check_strokes() -> String:
 				inside = inside or (x + 1.0 > e0.x - 0.5 and x < e1.x + 0.5 and absf(y + 0.5 - frame.project(points.get(eye)).y) < 2.0)
 			if not inside: return "white outside the eye opening at %d,%d" % [x, y]
 	if whites == 0: return "the eye white is kept"
+	# Locks of the hair are drawn at 256 px, lines across the skin of the face are not.
+	frame = _head(256)
+	var crown := frame.project(Vector3(0.0, 0.165, 0.05))
+	var cheek := frame.project(Vector3(0.0, 0.075, 0.1))
+	for place: Vector3 in [crown, cheek]:
+		for dx in range(-4, 5):
+			frame.mark[int(place.y) * 256 + int(place.x) + dx] = -0.2
+	img = artist.draw(frame, faces[0])
+	if img.get_pixel(int(crown.x), int(crown.y)) == img.get_pixel(int(crown.x), int(crown.y) - 2): return "a lock of hair is drawn"
+	if img.get_pixel(int(cheek.x), int(cheek.y)) != img.get_pixel(int(cheek.x), int(cheek.y) - 2): return "no marks on the skin of the face"
+	return ""
+
+
+## Stubble becomes one even zone at 256 px and leaves no trace at 96 px.
+func _check_beard() -> String:
+	var points := _points()
+	var look := _look()
+	var stubble := Vector3(0.62, 0.035, 0.05)
+	look.beard = stubble
+	look.has_beard = true
+	var colors := {}
+	for size: int in [256, 96]:
+		var frame := _head(size)
+		var nose := frame.project(Vector3(0.0, 0.065, 0.1)).y
+		var rng := RandomNumberGenerator.new()
+		for i in frame.part.size():
+			if frame.part[i] != ModelAnalysis.Part.HEAD or i / size < nose: continue
+			frame.color[i] = stubble + Vector3(rng.randf_range(-0.04, 0.04), 0.0, 0.0)
+		var artist := PixelArtist.new(_zones, ArtistSettings.new(), size, look)
+		artist.humanoid = true
+		var img := artist.draw(frame, _faces([frame], points)[0])
+		var chin := frame.project(Vector3(0.055, 0.02, 0.1))
+		var forehead := frame.project(Vector3(0.0, 0.09, 0.1))
+		var seen := {}
+		var reach := 2 if size == 256 else 1
+		for dy in range(-reach, reach + 1):
+			for dx in range(-reach, reach + 1): seen[img.get_pixel(int(chin.x) + dx, int(chin.y) + dy)] = true
+		colors[size] = [seen, img.get_pixel(int(forehead.x), int(forehead.y))]
+	if colors[256][0].size() != 1: return "the beard is one even zone, got %d colors" % colors[256][0].size()
+	var beard: Color = colors[256][0].keys()[0]
+	if Oklab.from_srgb(beard).x > Oklab.from_srgb(colors[256][1]).x - 0.06: return "the beard is darker than the skin"
+	if not colors[96][0].has(colors[96][1]): return "no beard at 96 px"
 	return ""
 
 
@@ -227,6 +275,13 @@ func _check_zones() -> String:
 	artist.humanoid = true
 	var speck := artist.draw(frame, faces[0]).get_pixel(int(chin.x), int(chin.y))
 	if Oklab.from_srgb(speck).y < 0.02: return "a small odd zone on the face becomes skin"
+	# Lips are as dark as hair but have another hue: they are not hair.
+	var green_hair := FaceLook.new()
+	green_hair.skin = Vector3(0.85, 0.005, 0.02)
+	green_hair.head = PackedVector3Array([green_hair.skin])
+	green_hair.above = PackedVector3Array([Vector3(0.33, -0.05, 0.05)])
+	var map := green_hair.zone_map(PackedVector3Array([green_hair.skin, Vector3(0.33, -0.05, 0.05), Vector3(0.45, 0.13, 0.06), Vector3(0.5, 0.0, 0.02)]))
+	if map != PackedInt32Array([0, 1, 0, 0]): return "red lips and gray shadows are not green hair: %s" % map
 	look.head = PackedVector3Array([_zones[SKIN], _zones[HAIR], _zones[CLOTH]]) # a third of the head: a mask
 	artist = PixelArtist.new(_zones, settings, 64, look)
 	artist.humanoid = true
@@ -397,7 +452,7 @@ func _check_detection() -> String:
 ## Run all checks; returns an error message, or "" when everything passes.
 func _run() -> String:
 	await process_frame
-	for check: Callable in [_check_projection, _check_clicks, _check_layout, _check_eyes, _check_strokes, _check_zones, _check_storage, _check_reducer, _check_view, _check_dialog, _check_detection]:
+	for check: Callable in [_check_projection, _check_clicks, _check_layout, _check_eyes, _check_strokes, _check_zones, _check_beard, _check_storage, _check_reducer, _check_view, _check_dialog, _check_detection]:
 		var error: String = check.call()
 		if error != "": return "%s: %s" % [check.get_method(), error]
 	return ""

@@ -22,7 +22,7 @@ const VIEW_MARGIN := 10.0 ## Degrees past a limit before the layout changes.
 const STEEP := 0.9 ## Sine of the angle from above or below at which no face is visible.
 const MIN_GAP := 2
 const REAL_FROM := 192 ## Frame size from which the features come from the texture...
-const REAL_EYE_WIDTH := 4.0 ## ...or eye width in pixels, for busts and big heads.
+const REAL_EYE_WIDTH := 2.8 ## ...or eye width in pixels in the best view, for busts and big heads.
 
 static var folder := "user://face_points"
 
@@ -188,16 +188,16 @@ static func layout(projected: Array) -> Array[Dictionary]:
 	var views := _views(projected)
 	var out: Array[Dictionary] = []
 	out.resize(projected.size())
-	var total := 0.0
+	var widest := 0.0
 	var first := 0
 	for i in projected.size():
 		if i + 1 < projected.size() and views[i + 1] == views[i]: continue
 		var stretch := _stretch_layout(projected.slice(first, i + 1), views[i])
 		for n in range(first, i + 1): out[n] = stretch.duplicate()
-		total += stretch.width * (i + 1 - first)
+		if not stretch.eyes.is_empty(): widest = maxf(widest, stretch.width)
 		first = i + 1
 	if out.is_empty(): return out
-	var real: bool = projected[0].size >= REAL_FROM or total / out.size() >= REAL_EYE_WIDTH
+	var real: bool = projected[0].size >= REAL_FROM or widest >= REAL_EYE_WIDTH
 	for entry in out: entry["real"] = real
 	return out
 

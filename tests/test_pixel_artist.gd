@@ -231,6 +231,25 @@ func _run() -> String:
 	# Nothing is left over from the frame drawn before, whatever its size.
 	var other := _frame(96, Rect2i(30, 30, 12, 9), ORANGE)
 	if artist.draw(other).get_data() != PixelArtist.new(_zones, _settings(), 96).draw(other).get_data(): return "a frame must not depend on the one drawn before"
+	return _check_finger_line()
+
+
+## Neighbouring fingers get one soft line from 192 px, no dark one.
+func _check_finger_line() -> String:
+	var settings := _settings({"outer": false})
+	var frame := _frame(256, Rect2i(40, 40, 30, 30))
+	for y in range(40, 70):
+		for x in range(40, 70):
+			frame.part[y * 256 + x] = 12 if x < 55 else 13
+			frame.depth[y * 256 + x] = 1.0 if x < 55 else 1.05
+	var artist := PixelArtist.new(_zones, settings, 256)
+	artist.humanoid = true
+	var img := artist.draw(frame)
+	var plain := _light(img, 45, 55)
+	var soft := _light(img, 55, 55)
+	if soft >= plain - 0.05: return "a line between two fingers"
+	if soft < ModelAnalysis.ramp(_zones[GRAY], 7, false)[0].x + 0.05: return "the line between fingers is soft"
+	if absf(_light(img, 54, 55) - plain) > 0.01 or absf(_light(img, 56, 55) - plain) > 0.01: return "one pixel wide"
 	return ""
 
 

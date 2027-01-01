@@ -73,7 +73,7 @@ func _check_face(tab: ExportTab) -> String:
 	look.skin = tab._analysis.zones_for(tab.settings.precision)[0]
 	look.head = PackedVector3Array([look.skin])
 	look.eyes = PackedVector3Array([look.skin, Vector3(0.2, 0.0, 0.0)])
-	var points := FacePoints.from_clicks(Vector3(-0.1, 0.1, 0.1), Vector3(0.1, 0.1, 0.1))
+	var points := FacePoints.from_clicks(Vector3(-0.04, 0.1, 0.1), Vector3(0.04, 0.1, 0.1))
 	var gen: int = tab.generation
 	tab.use_face(points, look, true)
 	await tab.wait_drawing()

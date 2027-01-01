@@ -9,6 +9,11 @@ const SAMPLES_ACROSS := 12.0 ## Color samples over the distance between the eyes
 const RARE_SHARE := 0.992 ## The next color of a small palette starts from the farthest 0.8%.
 const REFINE_ROUNDS := 15
 const SKIN_LIKE := 0.06
+const HAIR_LIKE := 0.15 ## Zones farther than this from the hair (weighted) are not hair.
+const BEARD_DARKER := 0.05 ## Lightness below the skin that counts as stubble.
+const BEARD_SHARE := 0.35
+const BEARD_SPREAD := 0.025
+const BEARD_CONTRAST := 1.25 ## The drawn beard differs from the skin a bit more than the texture does.
 const KEPT_SHARE := 0.15 ## Zones that cover more of the head than this stay: helmet, hat, mask.
 const SKIN_WEIGHTS := Vector3(0.6, 1.5, 1.5)
 
@@ -17,6 +22,8 @@ var head := PackedVector3Array() ## Samples of the whole head.
 var above := PackedVector3Array() ## Samples above the brows.
 var eyes := PackedVector3Array() ## Small palette of eyes and brows.
 var mouth := PackedVector3Array()
+var has_beard := false
+var beard := Vector3.ZERO ## Color of the beard or stubble.
 
 
 ## Read the colors of a face. Null when the points do not lie on the model.
@@ -49,7 +56,33 @@ static func from_view(view: FaceView, points: FacePoints) -> FaceLook:
 	eye_samples.append_array(_box_samples(view, [at.eye_b0, at.eye_b1, at.brow_b0, at.brow_b1], apart))
 	out.eyes = small_palette(eye_samples, EYE_COLORS)
 	out.mouth = small_palette(_box_samples(view, [at.mouth0, at.mouth1], apart), MOUTH_COLORS)
-	return null if out.head.is_empty() or out.eyes.is_empty() else out
+	if out.head.is_empty() or out.eyes.is_empty(): return null
+	out._find_beard(view, at, apart)
+	return out
+
+
+## Look for stubble: a good share of the jaw and the upper lip darker than the skin, all of one hue.
+func _find_beard(view: FaceView, at: Dictionary, apart: float) -> void:
+	var mouth_middle: Vector2 = (at.mouth0 + at.mouth1) * 0.5
+	var across: Vector2 = (at.eye_b - at.eye_a) / apart
+	var down: Vector2 = (mouth_middle - (at.eye_a + at.eye_b) * 0.5).normalized()
+	var dark := PackedVector3Array()
+	var count := 0
+	for row in range(-2, 7):
+		for column in range(-6, 7):
+			var place: Vector2 = mouth_middle + (down * row * 0.1 + across * column * 0.1) * apart
+			if absi(column) < 4 and absi(row) <= 1 or not view.is_covered(place): continue # lips
+			if view.has_head_part and view.part_at(place) != ModelAnalysis.Part.HEAD: continue
+			count += 1
+			var color := view.color_at(place, maxi(int(apart * 0.03), 1))
+			if color.x < skin.x - BEARD_DARKER: dark.append(color)
+	if count == 0 or dark.size() < count * BEARD_SHARE: return
+	var middle := _median(dark)
+	var spread := 0.0
+	for color in dark: spread += Vector2(color.y - middle.y, color.z - middle.z).length() / dark.size()
+	if spread > BEARD_SPREAD: return # paint or shadows of several colors
+	has_beard = true
+	beard = middle
 
 
 ## Zone that is the skin: the nearest to the skin color.
@@ -70,6 +103,11 @@ func hair_zone(zones: PackedVector3Array) -> int:
 	return best
 
 
+## Color the beard is drawn with.
+func beard_zone() -> Vector3:
+	return skin + (beard - skin) * BEARD_CONTRAST
+
+
 ## Zone to draw on a head instead of each zone: small ones become skin or hair.
 func zone_map(zones: PackedVector3Array) -> PackedInt32Array:
 	var out := PackedInt32Array()
@@ -79,9 +117,14 @@ func zone_map(zones: PackedVector3Array) -> PackedInt32Array:
 	for i in zones.size():
 		if _skin_distance(zones[i]) < SKIN_LIKE: out.append(own_skin)
 		elif found[i] >= KEPT_SHARE: out.append(i)
-		elif hair >= 0 and zones[i].distance_to(zones[hair]) < zones[i].distance_to(zones[own_skin]): out.append(hair)
+		elif hair >= 0 and _hue_distance(zones[i], zones[hair]) < minf(_hue_distance(zones[i], zones[own_skin]), HAIR_LIKE): out.append(hair)
 		else: out.append(own_skin)
 	return out
+
+
+## Color distance in which hue counts more than lightness.
+static func _hue_distance(a: Vector3, b: Vector3) -> float:
+	return ((a - b) * ModelAnalysis.COLOR_WEIGHTS).length()
 
 
 ## A few colors that cover all samples, the rare ones included (farthest samples, then k-means).
