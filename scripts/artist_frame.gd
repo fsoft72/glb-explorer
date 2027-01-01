@@ -44,6 +44,18 @@ static func create(frame_size: int) -> ArtistFrame:
 	return out
 
 
+## Box of the pixels that are at least half covered.
+func used_rect() -> Rect2i:
+	var low := Vector2i(size, size)
+	var high := Vector2i(-1, -1)
+	for y in size:
+		for x in size:
+			if coverage[y * size + x] < 0.5: continue
+			low = Vector2i(mini(low.x, x), mini(low.y, y))
+			high = Vector2i(maxi(high.x, x), maxi(high.y, y))
+	return Rect2i(low, high - low + Vector2i.ONE) if high.x >= 0 else Rect2i()
+
+
 ## True when the image was really written by the reduce shader.
 static func is_valid(image: Image, frame_size: int) -> bool:
 	if image == null or image.is_empty() or image.get_size() != Vector2i(frame_size * TILES, frame_size): return false

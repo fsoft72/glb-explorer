@@ -11,6 +11,11 @@ const PANE_PADDING := 10 ## Margin around the left and right panes, in pixels.
 const PLAYER_MIN_WIDTH := 200.0
 const PREVIEW_MIN_WIDTH := 200.0
 const PLAYER_STRETCH_RATIO := 0.4 ## Initial share of the player next to the sheet preview (1.0).
+const OPTIONS_MIN_HEIGHT := 220.0
+const REDRAW_SECONDS := 0.08 ## Wait for a slider to settle before drawing again.
+const DRAW_CHUNK_PIXELS := 65536 ## Pixels drawn by the artist per process frame.
+const DRAW_ARTIST := 0
+const DRAW_DIRECT := 1
 const HINT_NO_MODEL := "Open a GLB in the 3D Viewer tab"
 
 var camera := OrbitCamera.new()
@@ -20,7 +25,12 @@ var fit_button := Button.new()
 var status_label := Label.new()
 var frames_spin := SpinBox.new()
 var size_spin := SpinBox.new()
-var outline_check := CheckBox.new()
+var settings := ArtistSettings.new()
+var drawing_select := OptionButton.new()
+var detail_slider := HSlider.new()
+var precision_slider := HSlider.new()
+var reset_button := Button.new()
+var outline_options := OutlineOptions.new(settings)
 var grid_check := CheckBox.new()
 var palette_check := CheckBox.new()
 var palette_spin := SpinBox.new()
@@ -34,6 +44,16 @@ var _view_container := SubViewportContainer.new()
 var _sub := SubViewport.new()
 var _preview := ZoomView.new()
 var _renderer := FrameRenderer.new()
+var _buffers := ArtistBuffers.new()
+var _analysis: ModelAnalysis = null ## Made when the artist first needs it, kept until the next model.
+var _model: Dictionary = {} ## Result of the loader for the model shown.
+var _data: Array[ArtistFrame] = [] ## Artist data of the current render; redraws start from here.
+var _draw_generation := 0
+var _draw_busy := false
+var _reduce_pending := false ## The next redraw must first reduce the kept buffers again.
+var _redraw_timer := Timer.new()
+var _used := Rect2i() ## Box of the figure over all frames of the last artist render.
+var _fitted_view := Transform3D() ## Camera after the last finished fit.
 var _debounce := Timer.new()
 var _dialog := FileDialog.new()
 var generation := 0 ## Incremented whenever a render starts or is invalidated.
@@ -71,23 +91,29 @@ func _init() -> void:
 	fit_button.text = "Fit to animation"
 	fit_button.pressed.connect(request_fit)
 	left.add_child(fit_button)
-	_add_option_row(left, "Frames", frames_spin, 1, SpritesheetBuilder.MAX_FRAMES, 24)
-	_add_option_row(left, "Frame size (px)", size_spin, FrameRenderer.MIN_FRAME_SIZE, FrameRenderer.MAX_FRAME_SIZE, FrameRenderer.FRAME_SIZE)
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.custom_minimum_size.y = OPTIONS_MIN_HEIGHT
+	var options := VBoxContainer.new()
+	options.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(options)
+	left.add_child(scroll)
+	OptionRows.add_spin(options, "Frames", frames_spin, 1, SpritesheetBuilder.MAX_FRAMES, 24)
+	OptionRows.add_spin(options, "Frame size (px)", size_spin, FrameRenderer.MIN_FRAME_SIZE, FrameRenderer.MAX_FRAME_SIZE, FrameRenderer.FRAME_SIZE)
 	frames_spin.value_changed.connect(func(_v: float): _invalidate())
-	size_spin.value_changed.connect(func(_v: float): _invalidate())
-	outline_check.text = "Outline"
-	outline_check.toggled.connect(func(on: bool):
-		_renderer.set_outline(on) # the depth lines are part of the render
+	size_spin.value_changed.connect(func(v: float):
+		outline_options.show_for(int(v), _is_direct())
 		_invalidate())
-	left.add_child(outline_check)
-	_add_option_row(left, "Palette colors", palette_spin, PaletteBuilder.MIN_COLORS + 1, PaletteBuilder.MAX_COLORS, 16)
+	_add_drawing_options(options)
+	OptionRows.add_spin(options, "Palette colors", palette_spin, PaletteBuilder.MIN_COLORS + 1, PaletteBuilder.MAX_COLORS, 16)
 	palette_spin.value_changed.connect(func(_v: float): if palette_check.button_pressed: _apply_palette())
 	palette_check.text = "Limit palette (hard alpha)"
 	palette_check.toggled.connect(_on_palette_toggled)
-	left.add_child(palette_check)
+	options.add_child(palette_check)
 	grid_check.text = "Grid lines"
 	grid_check.toggled.connect(func(_on: bool): _rebuild_sheet())
-	left.add_child(grid_check)
+	options.add_child(grid_check)
 	add_child(_padded(left))
 	var right := VBoxContainer.new()
 	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -112,6 +138,10 @@ func _init() -> void:
 	_debounce.wait_time = DEBOUNCE_SECONDS
 	_debounce.timeout.connect(func(): render_now())
 	add_child(_debounce)
+	_redraw_timer.one_shot = true
+	_redraw_timer.wait_time = REDRAW_SECONDS
+	_redraw_timer.timeout.connect(_redraw)
+	add_child(_redraw_timer)
 	_dialog.file_mode = FileDialog.FILE_MODE_SAVE_FILE
 	_dialog.access = FileDialog.ACCESS_FILESYSTEM
 	_dialog.use_native_dialog = true
@@ -131,20 +161,56 @@ func _padded(pane: Control) -> MarginContainer:
 	return margin
 
 
-## Add a labeled SpinBox row to a container.
-func _add_option_row(parent: Container, label_text: String, spin: SpinBox, min_value: int, max_value: int, value: int) -> void:
-	var row := HBoxContainer.new()
-	var label := Label.new()
-	label.text = label_text
-	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	row.add_child(label)
-	spin.min_value = min_value
-	spin.max_value = max_value
-	spin.step = 1
-	spin.rounded = true
-	spin.value = value
-	row.add_child(spin)
-	parent.add_child(row)
+## Drawing mode, detail, precision and the outline section.
+func _add_drawing_options(parent: Container) -> void:
+	drawing_select.add_item("Pixel artist")
+	drawing_select.add_item("Direct render")
+	drawing_select.item_selected.connect(_on_drawing_selected)
+	OptionRows.add(parent, "Drawing", drawing_select)
+	OptionRows.add_slider(parent, "Detail", detail_slider, settings.detail * 100.0)
+	detail_slider.value_changed.connect(func(v: float):
+		settings.detail = v / 100.0
+		_request_redraw())
+	OptionRows.add_slider(parent, "Precision", precision_slider, settings.precision * 100.0)
+	precision_slider.value_changed.connect(_on_precision_changed)
+	reset_button.text = "Reset detail and precision"
+	reset_button.pressed.connect(func():
+		detail_slider.value = ArtistSettings.DEFAULT_SLIDER * 100.0
+		precision_slider.value = ArtistSettings.DEFAULT_SLIDER * 100.0)
+	parent.add_child(reset_button)
+	outline_options.changed.connect(_on_outline_changed)
+	outline_options.show_for(int(size_spin.value), false)
+	parent.add_child(outline_options)
+
+
+## Switch between the pixel artist and the plain render.
+func _on_drawing_selected(_index: int) -> void:
+	var is_direct := _is_direct()
+	detail_slider.editable = not is_direct
+	precision_slider.editable = not is_direct
+	reset_button.disabled = is_direct
+	outline_options.show_for(int(size_spin.value), is_direct)
+	_invalidate()
+
+
+## Precision changes zones and smoothing: reduce the kept buffers again, or render without them.
+func _on_precision_changed(value: float) -> void:
+	settings.precision = value / 100.0
+	if _buffers.has_kept_buffers() and not _stale: _request_redraw(true)
+	else: _invalidate()
+
+
+## Outline settings: the artist only draws again, the plain render has its inner lines baked in.
+func _on_outline_changed() -> void:
+	if _is_direct():
+		_renderer.set_outline(_has_direct_inner())
+		_invalidate()
+		return
+	var is_fitted := camera.transform == _fitted_view
+	if is_fitted and not _stale and not FrameFit.has_margin(_used, int(size_spin.value), _line_room()):
+		request_fit() # the thicker line would be cut by the frame
+		return
+	_request_redraw()
 
 
 ## Connect to the viewer (must already be inside the scene tree).
@@ -152,6 +218,7 @@ func setup(viewer: Viewer) -> void:
 	_viewer = viewer
 	_sub.world_3d = viewer.get_world_3d()
 	add_child(_renderer)
+	add_child(_buffers)
 	_renderer.setup(viewer.get_world_3d())
 	viewer.model_shown.connect(_on_model_shown)
 
@@ -219,20 +286,124 @@ func render_now() -> void:
 	var player := _viewer.anim_player
 	var use_anim := anim != &"" and player != null and player.has_animation(anim)
 	var times := current_times()
-	_renderer.set_frame_size(int(size_spin.value))
-	_renderer.set_outline(outline_check.button_pressed)
 	status_label.text = "Rendering %d frames..." % times.size()
-	var frames := await _renderer.render_frames(camera, _view_container.size, player if use_anim else null, anim, times, func(): return gen != generation)
+	var is_cancelled := func(): return gen != generation
+	if not _is_direct():
+		_prepare_artist()
+		var data := await _buffers.render(camera, _view_container.size, player if use_anim else null, anim, times, int(size_spin.value), settings, is_cancelled)
+		if gen != generation: return
+		if data.is_empty():
+			_show_failure(_buffers.last_error)
+			return
+		var boxes: Array[Rect2i] = []
+		for frame in data: boxes.append(frame.used_rect())
+		_used = FrameFit.merge_boxes(boxes)
+		if _fit_to(_used, _line_room()): return
+		set_artist_frames(data)
+		return
+	_renderer.set_frame_size(int(size_spin.value))
+	_renderer.set_outline(_has_direct_inner())
+	var frames := await _renderer.render_frames(camera, _view_container.size, player if use_anim else null, anim, times, is_cancelled)
 	if gen != generation: return
 	if frames.is_empty():
-		_fit_requested = false
-		sheet = null
-		_preview.set_texture(null)
-		export_button.disabled = true
-		status_label.text = "Rendering is not available on this display"
+		_show_failure("Rendering is not available on this display")
 		return
 	if fit_step(frames): return # the camera moved: the next render follows, no intermediate sheet
 	set_frames(frames)
+
+
+## Drop the sheet and say why there is none.
+func _show_failure(reason: String) -> void:
+	_fit_requested = false
+	sheet = null
+	_preview.set_texture(null)
+	export_button.disabled = true
+	status_label.text = reason
+
+
+## Use the artist data of a render and draw it.
+func set_artist_frames(data: Array[ArtistFrame]) -> void:
+	_data = data
+	_stale = false
+	_reduce_pending = false
+	_redraw()
+
+
+## Wait until no drawing is running or waiting.
+func wait_drawing() -> void:
+	while _draw_busy: await get_tree().process_frame
+
+
+## Analyse the model and give it to the buffers, once per model.
+func _prepare_artist() -> void:
+	if _analysis != null or _model.is_empty(): return
+	_analysis = ModelAnalysis.analyse(_model.root, _model.skeletons)
+	_buffers.bind_model(_model.root, _model.skeletons, _analysis)
+
+
+## Draw again soon from the kept data. `reduce` = the precision changed.
+func _request_redraw(reduce: bool = false) -> void:
+	if _stale or _data.is_empty(): return
+	_reduce_pending = _reduce_pending or reduce
+	_draw_generation += 1 # a running drawing is already out of date
+	_draw_busy = true
+	export_button.disabled = true
+	_redraw_timer.start()
+
+
+## Stop a running or waiting drawing.
+func _cancel_drawing() -> void:
+	_draw_generation += 1
+	_draw_busy = false
+	_reduce_pending = false
+	_redraw_timer.stop()
+
+
+## Draw every frame with the current settings, a few per process frame. A newer request cancels it.
+func _redraw() -> void:
+	_draw_generation += 1
+	var gen := _draw_generation
+	_draw_busy = true
+	export_button.disabled = true
+	_prepare_artist()
+	if _reduce_pending:
+		var data := await _buffers.reduce_again(settings, func(): return gen != _draw_generation)
+		if gen != _draw_generation: return
+		if data.is_empty():
+			_cancel_drawing()
+			_show_failure(_buffers.last_error)
+			return
+		_data = data
+		_reduce_pending = false
+	var artist := PixelArtist.new(_analysis.zones_for(settings.precision), settings, _data[0].size)
+	artist.humanoid = _analysis.humanoid
+	var drawn: Array[Image] = []
+	var budget := 0
+	for frame in _data:
+		drawn.append(artist.draw(frame))
+		budget += frame.size * frame.size
+		if budget < DRAW_CHUNK_PIXELS: continue
+		budget = 0
+		status_label.text = "Drawing %d of %d..." % [drawn.size(), _data.size()]
+		await get_tree().process_frame
+		if gen != _draw_generation: return
+	_draw_busy = false
+	set_frames(drawn)
+
+
+## Pixels to keep free around the figure for the artist's outer line.
+func _line_room() -> int:
+	return settings.thickness if settings.outer else 0
+
+
+## True when the plain render is shown instead of the pixel artist.
+func _is_direct() -> bool:
+	return drawing_select.selected == DRAW_DIRECT
+
+
+## True when the plain render draws its depth lines.
+func _has_direct_inner() -> bool:
+	return settings.inner_for(int(size_spin.value)) != ArtistSettings.Inner.NONE
 
 
 ## Use rendered frames: keep them and build the sheet (with the outline and grid options).
@@ -245,13 +416,19 @@ func set_frames(frames: Array[Image]) -> void:
 	if palette_check.button_pressed: _apply_palette()
 
 
-## Frames as exported (without grid): with the CPU outline ring when Outline is on.
+## Frames as exported (without grid). The plain render gets its black ring here; the artist already
+## drew its own line.
 func _outlined_frames() -> Array[Image]:
-	if not outline_check.button_pressed: return _frames
+	if not _has_ring(): return _frames
 	if _outlined_cache.size() != _frames.size():
 		_outlined_cache = []
 		for frame in _frames: _outlined_cache.append(SpritesheetBuilder.outline(frame))
 	return _outlined_cache
+
+
+## True when a black ring must be added around the frames.
+func _has_ring() -> bool:
+	return _is_direct() and settings.outer
 
 
 ## fps at which `count` frames play at the real speed of the selected animation (12 for a static pose).
@@ -268,7 +445,7 @@ func _rebuild_sheet() -> void:
 	sheet = SpritesheetBuilder.compose(shown, false, grid_check.button_pressed)
 	sprite_player.set_frames(shown, _base_fps(shown.size()))
 	_preview.set_texture(ImageTexture.create_from_image(sheet))
-	export_button.disabled = _palette_busy
+	export_button.disabled = _palette_busy or _draw_busy
 	status_label.text = "%d frames, sheet %dx%d px" % [_frames.size(), sheet.get_width(), sheet.get_height()]
 
 
@@ -294,12 +471,17 @@ func request_fit() -> void:
 ## the frame. Returns true when the camera was adjusted (the camera change triggers the next
 ## render), false when finished, when no fit is pending or when nothing is visible.
 func fit_step(frames: Array[Image]) -> bool:
+	return _fit_requested and _fit_to(FrameFit.union_rect(frames), 0)
+
+
+## Same, for a figure that fills the box `used` and needs `margin` free pixels on every side.
+func _fit_to(used: Rect2i, margin: int) -> bool:
 	if not _fit_requested: return false
 	var frame_px := int(size_spin.value)
-	var used := FrameFit.union_rect(frames)
-	var adjustment := FrameFit.adjustment(used, frame_px, _fit_clipped_streak)
+	var adjustment := FrameFit.adjustment(used, frame_px, _fit_clipped_streak, margin)
 	if adjustment.done or _fit_passes >= FrameFit.PASS_LIMIT:
 		_fit_requested = false
+		_fitted_view = camera.transform
 		return false
 	_fit_passes += 1
 	_fit_clipped_streak = _fit_clipped_streak + 1 if FrameFit.touches_border(used, frame_px) else 0
@@ -356,7 +538,7 @@ func _apply_palette() -> void:
 		source = []
 		for frame in _frames:
 			var hard := PaletteBuilder.harden_alpha(frame)
-			var prepared := SpritesheetBuilder.outline(hard) if outline_check.button_pressed else hard
+			var prepared := SpritesheetBuilder.outline(hard) if _has_ring() else hard
 			source.append(prepared)
 			builder.add_frame(prepared)
 			budget += frame.get_width() * frame.get_height()
@@ -385,6 +567,7 @@ func _apply_palette() -> void:
 ## Cancel any running render, drop the sheet from export and schedule a new render.
 func _invalidate() -> void:
 	_clear_palette()
+	_cancel_drawing()
 	generation += 1
 	_stale = true
 	export_button.disabled = true
@@ -410,6 +593,9 @@ func _on_model_shown(result: Dictionary) -> void:
 			if n != &"RESET": anim_select.add_item(String(n))
 	if anim_select.item_count == 0: anim_select.add_item(STATIC_POSE_LABEL)
 	_has_model = true
+	_model = result
+	_analysis = null
+	_data = []
 	_frames = []
 	_outlined_cache = []
 	sprite_player.clear()

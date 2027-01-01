@@ -32,7 +32,7 @@ func _init() -> void:
 		if idx >= 0:
 			tab.anim_select.select(idx)
 			tab.anim_select.item_selected.emit(idx)
-	tab.outline_check.button_pressed = true
+	tab.outline_options.outer_check.button_pressed = true
 	await process_frame
 	# Renders are debounced and may be superseded: wait until a sheet exists and the status settled.
 	var waited := 0

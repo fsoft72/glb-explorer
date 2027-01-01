@@ -31,6 +31,10 @@ func _run() -> String:
 	var streak: Dictionary = FrameFit.adjustment(Rect2i(0, 0, 128, 128), 128, 2)
 	if streak.scale < pow(FrameFit.CLIPPED_MIN_SCALE, 3.0) - 0.001: return "clipped passes should grow: expected >= 1.15^3, got %f" % streak.scale
 	if not FrameFit.touches_border(Rect2i(0, 5, 50, 50), 128) or FrameFit.touches_border(Rect2i(5, 5, 50, 50), 128): return "touches_border wrong"
+	# Room for the outer line: a figure at 90 percent of a 16 px frame leaves less than 2 px.
+	var tight := FrameFit.adjustment(Rect2i(1, 1, 14, 14), 16, 0, 2)
+	if tight.done or tight.scale <= 1.0: return "the fit must leave room for a 2 px line"
+	if not FrameFit.adjustment(Rect2i(2, 2, 12, 12), 16, 0, 2).done: return "12 px inside 16 leaves 2 px on each side"
 	return ""
 
 

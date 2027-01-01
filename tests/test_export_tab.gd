@@ -12,6 +12,127 @@ func _distinct_colors(img: Image) -> int:
 	return seen.size()
 
 
+## Buffers that always fail, to check that the reason reaches the user.
+class BrokenBuffers extends ArtistBuffers:
+	func render(_source: Camera3D, _view_size: Vector2, _player: AnimationPlayer, _anim: StringName, _times: PackedFloat32Array, _size: int, _settings: ArtistSettings, _is_cancelled: Callable) -> Array[ArtistFrame]:
+		last_error = "test failure"
+		return [] as Array[ArtistFrame]
+
+
+## Choose a drawing mode as the user would.
+func _choose_drawing(tab: ExportTab, mode: int) -> void:
+	tab.drawing_select.select(mode)
+	tab.drawing_select.item_selected.emit(mode)
+
+
+## Direct render: outer and inner lines both on or off (the former Outline checkbox).
+func _set_outline(tab: ExportTab, on: bool) -> void:
+	var inner := ArtistSettings.Inner.OVERLAPS if on else ArtistSettings.Inner.NONE
+	tab.outline_options.outer_check.button_pressed = on
+	if tab.settings.inner == inner: return
+	tab.outline_options.inner_select.select(inner)
+	tab.outline_options.inner_select.item_selected.emit(inner)
+
+
+## Artist data: an evenly lit square in the middle of each frame.
+func _artist_data(size: int, count: int) -> Array[ArtistFrame]:
+	var out: Array[ArtistFrame] = []
+	for n in count:
+		var frame := ArtistFrame.create(size)
+		for y in range(size / 4, size * 3 / 4):
+			for x in range(size / 4, size * 3 / 4):
+				var i := y * size + x
+				frame.coverage[i] = 1.0
+				frame.part[i] = 2
+				frame.depth[i] = 1.0
+				frame.shade[i] = float(x) / size + n * 0.05
+		out.append(frame)
+	return out
+
+
+## Pixel artist mode: redraws without rendering, outline section, reducer, errors.
+func _check_artist(main: Control, tab: ExportTab) -> String:
+	main.open_file("res://samples/rig.glb")
+	tab.outline_options.outer_check.button_pressed = true # the direct render checks turned the lines off
+	tab.settings.inner = ArtistSettings.Inner.AUTO
+	_choose_drawing(tab, ExportTab.DRAW_ARTIST)
+	tab.size_spin.value = 64
+	for i in 3: await process_frame # the camera of the new model settles and invalidates the sheet
+	tab.set_artist_frames(_artist_data(64, 2))
+	await tab.wait_drawing()
+	if tab.sheet == null or tab.export_button.disabled: return "artist frames should give a sheet ready for export"
+	if tab.sheet.get_pixel(15, 30).a != 1.0: return "the artist draws its outer line"
+	if tab.sheet.get_pixel(14, 30).a != 0.0: return "the direct render's ring must not be added to the artist's line"
+	if tab.sheet.get_region(Rect2i(0, 0, 64, 64)).get_data() != tab.sprite_player.current_frame().get_data(): return "player and sheet show the same pixels"
+	var gen: int = tab.generation
+	var before: PackedByteArray = tab.sheet.get_data()
+	tab.outline_options.thickness_spin.value = 3
+	await tab.wait_drawing()
+	if tab.sheet.get_pixel(13, 30).a != 1.0 or tab.sheet.get_data() == before: return "thickness redraws the sheet"
+	before = tab.sheet.get_data()
+	tab.outline_options.color_select.select(ArtistSettings.ColorMode.BLACK)
+	tab.outline_options.color_select.item_selected.emit(ArtistSettings.ColorMode.BLACK)
+	await tab.wait_drawing()
+	if tab.sheet.get_data() == before: return "the line color redraws the sheet"
+	tab.detail_slider.value = 20
+	if not tab.export_button.disabled: return "Export PNG waits for the redraw"
+	await tab.wait_drawing()
+	if not is_equal_approx(tab.settings.detail, 0.2): return "the Detail slider sets the detail"
+	if tab.generation != gen: return "outline and detail changes must not render again"
+	tab.reset_button.pressed.emit()
+	await tab.wait_drawing()
+	if not is_equal_approx(tab.settings.detail, 0.7) or tab.detail_slider.value != 70: return "Reset brings the sliders back to 70"
+	# Without kept buffers a precision change has to render; with them it does not.
+	tab.precision_slider.value = 40
+	await tab.wait_drawing()
+	if tab.generation == gen: return "without kept buffers a precision change renders again"
+	# Inner lines: automatic until the user chooses.
+	if tab.outline_options.inner_select.selected != ArtistSettings.Inner.ALL: return "64 px shows All shapes"
+	tab.size_spin.value = 36
+	if tab.outline_options.inner_select.selected != ArtistSettings.Inner.OVERLAPS: return "36 px shows Overlaps"
+	tab.outline_options.inner_select.select(ArtistSettings.Inner.NONE)
+	tab.outline_options.inner_select.item_selected.emit(ArtistSettings.Inner.NONE)
+	tab.size_spin.value = 64
+	if tab.outline_options.inner_select.selected != ArtistSettings.Inner.NONE or tab.settings.inner_for(64) != ArtistSettings.Inner.NONE: return "a user choice survives a size change"
+	# The color reducer works on top of the artist.
+	tab.set_artist_frames(_artist_data(64, 2))
+	await tab.wait_drawing()
+	tab.palette_spin.value = 3
+	tab.palette_check.button_pressed = true
+	await tab.wait_palette()
+	if tab.palette.is_empty() or _distinct_colors(tab.sheet) > 3: return "the reducer should limit the artist's colors"
+	tab.detail_slider.value = 50
+	await tab.wait_drawing()
+	await tab.wait_palette()
+	if tab.palette.is_empty() or _distinct_colors(tab.sheet) > 3: return "a redraw keeps the reducer on"
+	tab.palette_check.button_pressed = false
+	# Extreme sizes.
+	for size in [16, 512]:
+		tab.size_spin.value = size
+		tab.set_artist_frames(_artist_data(size, 1))
+		await tab.wait_drawing()
+		if tab.sheet == null or tab.sheet.get_width() != size: return "%d px should work" % size
+	# A newer change cancels the running drawing.
+	tab.set_artist_frames(_artist_data(64, 3))
+	main.open_file("res://samples/static.glb")
+	await tab.wait_drawing()
+	if tab.sheet != null: return "a drawing of the old model must be dropped"
+	# The reason of a failure reaches the user, and nothing can be exported.
+	main.open_file("res://samples/rig.glb")
+	tab._fit_requested = false
+	var working = tab._buffers
+	var broken := BrokenBuffers.new()
+	tab.add_child(broken)
+	tab._buffers = broken
+	main.tabs.current_tab = 1
+	for i in 3: await process_frame # the tab becomes visible and frames its camera
+	await tab.render_now()
+	if not tab.status_label.text.contains("test failure") or not tab.export_button.disabled: return "a failed render must say why, got: " + tab.status_label.text
+	tab._buffers = working
+	broken.queue_free()
+	return ""
+
+
 ## Run all checks; returns an error message, or "" when everything passes.
 func _run() -> String:
 	var main: Control = (load("res://main.tscn") as PackedScene).instantiate()
@@ -61,7 +182,13 @@ func _run() -> String:
 	# Options: frame count, frame size, outline, grid.
 	main.open_file("res://samples/rig.glb")
 	if tab.frames_spin.value != 24 or tab.size_spin.value != 128: return "defaults should be 24 frames and 128 px"
-	if tab.outline_check.button_pressed or tab.grid_check.button_pressed: return "outline and grid should be off by default"
+	if tab.grid_check.button_pressed: return "grid should be off by default"
+	if tab.drawing_select.selected != ExportTab.DRAW_ARTIST: return "the pixel artist is the default drawing"
+	if not tab.outline_options.outer_check.button_pressed: return "the outer line is on by default"
+	_choose_drawing(tab, ExportTab.DRAW_DIRECT)
+	if not tab.outline_options.thickness_spin.editable == false or tab.detail_slider.editable or tab.precision_slider.editable: return "the direct render has only the two line switches"
+	if tab.outline_options.outer_check.disabled or tab.outline_options.inner_select.disabled: return "the direct render keeps outer and inner lines"
+	_set_outline(tab, false)
 	if tab.size_spin.min_value != 16 or tab.size_spin.max_value != 512: return "frame size range should be 16..512"
 	var gen_opts: int = tab.generation
 	tab.frames_spin.value = 10
@@ -82,13 +209,13 @@ func _run() -> String:
 	tab.set_frames([f0, f1] as Array[Image])
 	if tab.sheet == null: return "set_frames should build a sheet"
 	var gen_toggle: int = tab.generation
-	tab.outline_check.button_pressed = true
+	_set_outline(tab, true)
 	if tab.generation == gen_toggle: return "toggling outline must re-render (the depth lines are part of the render)"
 	if not tab.export_button.disabled: return "Export PNG should wait for the re-render after toggling outline"
 	if not tab._renderer.is_outline_enabled(): return "checking Outline should enable the outline pass"
-	tab.outline_check.button_pressed = false
+	_set_outline(tab, false)
 	if tab._renderer.is_outline_enabled(): return "unchecking Outline should disable the outline pass"
-	tab.outline_check.button_pressed = true
+	_set_outline(tab, true)
 	tab.set_frames([f0, f1] as Array[Image])
 	if tab.sheet.get_pixel(3, 4) != Color.BLACK: return "outer ring expected from the alpha-based CPU outline (covers alpha-blended parts that write no depth)"
 	var gen_grid: int = tab.generation
@@ -153,7 +280,7 @@ func _run() -> String:
 	if tab.fit_step([tiny] as Array[Image]): return "a fit that cannot move the camera must stop"
 	if tab._fit_requested: return "a fit that cannot move the camera must clear the request"
 	# Palette: shared N colors for all frames, hard alpha, grid not quantized.
-	tab.outline_check.button_pressed = false
+	_set_outline(tab, false)
 	tab.grid_check.button_pressed = false
 	var pframes: Array[Image] = []
 	for i in 3:
@@ -201,7 +328,7 @@ func _run() -> String:
 	for x in 3: ring_frame.set_pixel(x, 3, Color8(200, 50, 50, 255))
 	ring_frame.set_pixel(3, 3, Color8(200, 50, 50, 60)) # faint pixel at the end of the figure
 	ring_frame.set_pixel(6, 6, Color8(200, 50, 50, 60)) # lone faint pixel
-	tab.outline_check.button_pressed = true
+	_set_outline(tab, true)
 	tab.palette_spin.value = 4
 	tab.palette_check.button_pressed = true
 	tab.set_frames([ring_frame] as Array[Image])
@@ -215,7 +342,7 @@ func _run() -> String:
 	await tab.wait_palette()
 	if tab._palette_builder != builder_before: return "changing the color count must reuse the histogram (no add_frame pass)"
 	tab.palette_check.button_pressed = false
-	tab.outline_check.button_pressed = false
+	_set_outline(tab, false)
 	var slow_frames: Array[Image] = []
 	for i in 3:
 		var g := Image.create(300, 300, false, Image.FORMAT_RGBA8)
@@ -236,10 +363,10 @@ func _run() -> String:
 	await tab.wait_palette()
 	if tab.palette.is_empty() or tab.export_button.disabled: return "the slow frames should finish with a palette and Export PNG enabled"
 	tab.palette_check.button_pressed = false
-	tab.outline_check.button_pressed = false
+	_set_outline(tab, false)
 	# Animated preview: the player shows exactly the frames that go into the sheet.
 	tab.palette_check.button_pressed = false
-	tab.outline_check.button_pressed = false
+	_set_outline(tab, false)
 	tab.grid_check.button_pressed = false
 	var anim_frames: Array[Image] = []
 	for i in 3:
@@ -249,7 +376,7 @@ func _run() -> String:
 	tab.set_frames(anim_frames)
 	if tab.sprite_player.frame_count() != 3: return "the player should receive the 3 rendered frames"
 	if tab.sheet.get_region(Rect2i(0, 0, 8, 8)).get_data() != tab.sprite_player.current_frame().get_data(): return "the player shows the same pixels as the sheet cell"
-	tab.outline_check.button_pressed = true
+	_set_outline(tab, true)
 	tab.set_frames(anim_frames)
 	if tab.sprite_player.current_frame().get_pixel(3, 4) != Color.BLACK: return "the player shows the outline ring when Outline is on"
 	var fps: float = tab.sprite_player._base_fps
@@ -259,7 +386,7 @@ func _run() -> String:
 	if tab.sprite_player.current_index != 2: return "toggling the grid must not restart the animation"
 	if tab.sprite_player.current_frame().get_pixel(7, 0).a != 0.0: return "the player never shows the grid lines"
 	tab.grid_check.button_pressed = false
-	tab.outline_check.button_pressed = false
+	_set_outline(tab, false)
 	tab.palette_spin.value = 2
 	tab.palette_check.button_pressed = true
 	tab.set_frames(anim_frames)
@@ -276,13 +403,13 @@ func _run() -> String:
 	if tab.sprite_player.frame_count() != 0: return "loading a new model should clear the player"
 	main.open_file("res://samples/rig.glb")
 	# Memory: no new copies of the frames on every rebuild (grid toggles), no copies without outline.
-	tab.outline_check.button_pressed = true
+	_set_outline(tab, true)
 	tab.set_frames(anim_frames)
 	var shown_before: Image = tab.sprite_player.current_frame()
 	tab.grid_check.button_pressed = true
 	if tab.sprite_player.current_frame() != shown_before: return "a grid toggle must not rebuild the outlined frames"
 	tab.grid_check.button_pressed = false
-	tab.outline_check.button_pressed = false
+	_set_outline(tab, false)
 	tab.set_frames(anim_frames)
 	if tab.sprite_player.current_frame() != anim_frames[0]: return "without outline or palette the player should use the rendered images as they are"
 	# The animated preview can be resized horizontally: a draggable divider between the two previews.
@@ -290,6 +417,8 @@ func _run() -> String:
 	if tab.preview_split.dragger_visibility != SplitContainer.DRAGGER_VISIBLE or tab.preview_split.collapsed: return "the divider must be visible and not collapsed"
 	if tab.sprite_player.get_parent() != tab.preview_split or tab.sprite_player.custom_minimum_size.x < 200.0: return "the player needs a minimum width inside the split"
 	if tab.sprite_player.get_index() != 1: return "the player should be the right side of the split"
+	var artist_error := await _check_artist(main, tab)
+	if artist_error != "": return artist_error
 	# Default framing must fit the model inside the exported square even in a narrow pane.
 	if not is_equal_approx(ExportTab.fit_radius(1.5, Vector2(200, 400)), 3.0): return "narrow pane should enlarge the framed radius"
 	if not is_equal_approx(ExportTab.fit_radius(1.5, Vector2(800, 400)), 1.5): return "wide pane should keep the radius"

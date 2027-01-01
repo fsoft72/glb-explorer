@@ -189,3 +189,8 @@
 ## Pixel artist - Task 4
 - `scripts/artist_buffers.gd` and `shaders/artist_*.gdshader`: color, normal and depth + part buffers of hidden model copies in a private 3D world, reduced on the GPU to one small data image per frame. A failed shader or readback is reported, never ignored.
 - `tools/artist_check.gd`: checks the buffers with known values and writes before/after sheets with timings (needs a display).
+
+## Pixel artist - Task 5
+- 2D Export tab: Drawing (Pixel artist / Direct render), Detail and Precision sliders, and an Outline section (`scripts/outline_options.gd`) instead of the Outline checkbox. Options scroll when the window is short.
+- Detail and outline changes redraw without rendering; Precision reuses the kept buffers when they fit in memory. The direct render gives the same pixels as before.
+- The camera fit leaves room for the outer line.
