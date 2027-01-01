@@ -174,3 +174,7 @@
 
 ## Pixel artist design
 - `docs/superpowers/specs/2027-01-01-pixel-artist-design.md`: design of the rule-based redraw for the 2D export (no app code yet), with the throwaway prototype kept next to it as a reference.
+
+## Pixel artist - Task 1
+- Removed the Style dropdown, fixed palettes and dither (`pixel_styles.gd`, parts of `palette_builder.gd`, `tools/palette_compare.gd`). The color reducer keeps its algorithm.
+- `samples/.gdignore`: local models are no longer imported by the editor or the tests.
