@@ -1,6 +1,6 @@
 """Throwaway spike: redraw sprites from G-buffers, rule by rule."""
 import numpy as np, json, sys, os
-OUT=os.environ.get("OUT","outer"); BLACK=os.environ.get("INK")=="black"
+OUT=os.environ.get("OUT","outer"); BLACK=os.environ.get("INK")=="black"; GEN="GEN" in os.environ; THICK=int(os.environ.get("THICK","1")); LIT="LIT" in os.environ; CUSTOM=os.environ.get("CUSTOM")
 from PIL import Image
 from scipy import ndimage as nd
 K={36:8,64:8,96:8,256:4}
@@ -68,13 +68,13 @@ def draw(d,n,i,zc,bases,marks):
     m=a[...,3]>128
     nrm=(N[...,:3]/255-.625)/.375; nrm/=np.maximum(np.linalg.norm(nrm,axis=2,keepdims=True),1e-6)
     z=(D[...,0]-64+(D[...,1]-64)/191)/191*10; part=np.rint((D[...,2]-64)/8).astype(int); part[~m]=0
-    fingers=part>=12; hands=fingers|(part==3)|(part==4)
+    fingers=(part>=12)&(not GEN); hands=fingers|(part==3)|(part==4)
     if n<256: part=np.where(fingers,np.where(part<17,3,4),part)
     o=lab(a[...,:3]/255)
     hz=((o[:,:,None]*W-zc)**2).sum(3).argmin(2); hz[~m]=-1
-    head=part==1; skinids=np.nonzero(SKIN)[0]; hc=np.bincount(hz[head],minlength=len(zc)); hc[skinids]=0
+    head=part==1; skinids=np.nonzero(SKIN)[0]; hc=np.bincount(np.maximum(hz[head],0),minlength=len(zc)); hc[skinids]=0
     hair=hc.argmax(); dark2=bases[:,0]<bases[hair,0]+.04
-    if n<256:
+    if n<256 and not GEN:
         # dark pixels below the brows belong to the face, not to the hair
         sk=int(skinids[np.bincount(hz[head],minlength=len(zc))[skinids].argmax()])
         hz[head&~np.isin(hz,skinids)&~dark2[np.maximum(hz,0)]]=sk; hz[head&dark2[np.maximum(hz,0)]]=hair
@@ -91,10 +91,10 @@ def draw(d,n,i,zc,bases,marks):
         beard=box(nd.gaussian_filter(st.astype(np.float32),k*.6),n,k)>.42
     # 1. silhouette: smoothed coverage gives clean curves, thin limbs survive with a lower threshold
     cov=box(nd.gaussian_filter(m.astype(np.float32),k*.42),n,k)
-    if n==256:   # keep the gaps between fingers open
+    if n==256 and not GEN:   # keep the gaps between fingers open
         hn=box(nd.gaussian_filter(hands.astype(np.float32),k*1.5),n,k)>.15
         cov=np.where(hn,box(m.astype(np.float32),n,k),cov)
-    thin=box(np.isin(part,(3,4,5,6)).astype(np.float32),n,k)
+    thin=box((np.isin(part,(3,4,5,6))&(not GEN)).astype(np.float32),n,k)
     mask=cov>np.where(thin>.15,.40,.5)
     cc,c=nd.label(mask,np.ones((3,3)))
     if c>1:
@@ -158,7 +158,7 @@ def draw(d,n,i,zc,bases,marks):
     if n==256:   # one soft line between neighbouring fingers
         for dy,dx in((0,1),(1,0)):
             nP=np.roll(P,(dy,dx),(0,1)); nm=np.roll(mask,(dy,dx),(0,1))
-            fl|=mask&nm&(nP!=P)&(P>=12)&(nP>=12)&((P<17)==(nP<17))
+            fl|=mask&nm&(nP!=P)&(P>=12)&(nP>=12)&((P<17)==(nP<17))&(not GEN)
         line&=~fl
     if OUT=='none': line[:]=False
     lc,c=nd.label(line,np.ones((3,3)))
@@ -234,10 +234,15 @@ def draw(d,n,i,zc,bases,marks):
     # 7. outer line: colored with the dark tone of the zone it touches, not plain black
     full=np.zeros((n,n,4)); full[...,:3]=unlab(out); full[...,3]=mask
     ring=nd.binary_dilation(mask)&~mask
+    for _ in range(THICK-1): ring|=nd.binary_dilation(ring|mask)&~mask
     idx=nd.distance_transform_edt(~mask,return_indices=True)[1]
     rc=unlab(R[:,0]*np.array([.80,1,1]))
     zz=Z[idx[0],idx[1]]
-    if OUT!='none': full[ring,:3]=unlab(ink) if BLACK else rc[zz[ring]]; full[ring,3]=1
+    if OUT!='none':
+        full[ring,:3]=unlab(ink) if BLACK else rc[zz[ring]]; full[ring,3]=1
+        if LIT:   # lighter line where the light hits
+            lit=ring&(T[idx[0],idx[1]]==t-1)&(idx[0]>=np.arange(n)[:,None])&(idx[1]>=np.arange(n)[None]); full[lit,:3]=unlab(R[:,1])[zz[lit]]
+        if CUSTOM: full[ring,:3]=np.array([int(CUSTOM[q:q+2],16)/255 for q in(0,2,4)])
     return Image.fromarray((np.clip(full,0,1)*255+.5).astype(np.uint8))
 SKIN=None; EYES={}; CHECK=[]
 def eye_layout(frames):
@@ -246,11 +251,12 @@ def eye_layout(frames):
     return near,'AB'.replace(near,''),max(2,int(sep))
 def main(d,tag):
     global SKIN
-    zc=zones('buf'); bases=zc/W
+    zc=zones(d if GEN else 'buf'); bases=zc/W
     SKIN=(bases[:,0]>.6)&(np.hypot(bases[:,1],bases[:,2])>.075)&(bases[:,1]>.035)
+    if GEN: SKIN[:]=False
     print('zones',[('#%02x%02x%02x'%tuple((unlab(b)*255).astype(int)),bool(s)) for b,s in zip(bases,SKIN)])
     for n in ([int(sys.argv[3])] if len(sys.argv)>3 else K):
-        mk=json.load(open(f'{d}/{n}.json')); EYES[n]=eye_layout(mk); print('eyes',n,EYES[n]); fr=[draw(d,n,i,zc,bases,mk[i]) for i in range(8)]
+        mk=json.load(open(f'{d}/{n}.json')) or [None]*8; EYES[n]=eye_layout(mk) if mk[0] else None; fr=[draw(d,n,i,zc,bases,mk[i]) for i in range(8)]
         print(tag,n,'frames with two separate eyes:',sum(c[2] for c in CHECK if c[0]==n),'/',len(fr))
         cols={tuple(p) for f in fr for p in np.asarray(f).reshape(-1,4) if p[3]}
         print(n,'colors',len(cols))

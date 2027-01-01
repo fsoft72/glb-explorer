@@ -2,9 +2,11 @@
 
 ## Intent
 
-The user makes sprites for a video game from rigged 3D characters. Today the 2D Export tab renders the model at the frame size and recolors the result: it is a downscale, and it looks like one (texture noise, no readable shapes, a face that changes at every frame). The user wants each frame to look redrawn by a person placing pixels, using the 3D model as the reference. Reinventing (bigger head, simplified clothes, drawn eyes) is welcome.
+The user makes sprites for a video game from rigged 3D characters. Today the 2D Export tab renders the model at the frame size and recolors the result: it is a downscale, and it looks like one (texture noise, no readable shapes, a face that changes at every frame). The user also finds that the current palettes and styles do not work well, while the color reducer does. The user wants each frame to look redrawn by a person placing pixels, using the 3D model as the reference. Reinventing (bigger head, simplified clothes, drawn eyes) is welcome.
 
 A throwaway prototype was built and reviewed by the user on `samples/player.glb` (Running and Walking, 8 frames, 36/64/96/256 px). The user asked for these corrections, all now in the prototype: silhouette outlines as an option, both eyes in every frame, and at 256 px white around both irises, a clearer beard and visible fingers. Rules and numbers below come from it.
+
+The generic rules were then tried on two creatures, `samples/bat.glb` and `samples/scorpion.glb` (skeleton with meaningless bone names, no animation, no face points). Zones, tones and outlines work there too. Two flaws to fix: the bat's nearly black zones lose their shape, and the scorpion's shadows turn too red while its glossy highlights vanish.
 
 The prototype code is kept as a reference in `2027-01-01-pixel-artist-prototype/` (Python + a Godot dump script, never shipped). `artist.py` is the baseline for every constant not listed here. Its final images are in `tests/out/pixel-artist-reference/` on the user's machine (ignored by git).
 
@@ -44,10 +46,10 @@ Generative AI, hand editing of pixels in the app, several view directions in one
 3. **Data buffers**, at frame size times K (8 up to 128 px, 4 above): unlit color, view-space geometry normal (no normal map), depth plus part id (flat, from the vertex's dominant bone).
 4. **Reduce to the frame size on the GPU**: coverage, winning part, winning zone, shade value, median depth.
 5. **Draw on the CPU at frame size**: cleanup, tones, inner lines, face, outer outline.
-6. The existing chain follows: style transform, palette, dither, sheet, grid. The artist draws its own outline, so the existing outline ring and depth-edge pass are off in this mode.
+6. The existing chain follows: color reducer (when on), sheet, grid. The artist draws its own outline, so the existing outline ring and depth-edge pass are off in this mode.
 
 ### Parts
-Known humanoid bone names (Mixamo and common variants, `:` is turned into `_` by Godot) give head, neck, hands, forearm+arm, feet, leg+thigh, torso, left and right apart. Unknown skeletons: one part per bone chain between branches. No skeleton: one part per mesh surface.
+Known humanoid bone names (Mixamo and common variants, `:` is turned into `_` by Godot) give head, neck, hands, forearm+arm, feet, leg+thigh, torso, left and right apart. Unknown skeletons: one part per bone chain between branches (19 parts on the bat, 12 on the scorpion); extra chains join their parent when ids run out. No skeleton: one part per mesh surface.
 
 Fingers (from 192 px up): the skin weights of fingers are often wrong (they are in `player.glb`), so they are not used. Each point of a hand joins the nearest finger bone segment in the rest pose. Fingers get their own shading and one soft line between neighbours, and the gaps between them stay open. Hands without finger bones stay a single shape.
 
@@ -62,7 +64,7 @@ Fingers (from 192 px up): the skin weights of fingers are often wrong (they are 
 Coverage is blurred by 0.42 pixel and cut at 0.5 (0.4 on hands and arms, so thin limbs survive). Loose islands under 6 px are dropped.
 
 ### Tones
-Shade = normal dot light (from the top left of the view) - depth occlusion + cloth relief (texture lightness relative to its zone), smoothed inside each part, then cut into tones. Ramps shift hue: shadows cooler and a little more saturated, lights warmer; skin uses a softer ramp; very dark bases are lifted so leather and hair keep visible tones.
+Shade = normal dot light (from the top left of the view) - depth occlusion + cloth relief (texture lightness relative to its zone), smoothed inside each part, then cut into tones. Ramps shift hue: shadows cooler and a little more saturated, lights warmer; skin uses a softer ramp; very dark bases are lifted and their tones spread further apart, so leather, hair and a black bat keep a readable shape. Hue shift and added saturation shrink as the base gets more saturated, so orange does not turn pure red. From 192 px up, glossy materials (low roughness) get one small highlight tone. Emissive textures are added to the unlit color and are not darkened by shadows.
 
 ### Values by frame size
 
@@ -82,22 +84,37 @@ Scales and relief are interpolated between rows. Tones, minimum area and eye dra
 - If the far eye would touch the outline, the pair moves inward by up to 2 px. An eye is removed only when really hidden: covered by another part, or the head is turned away.
 - At 256 px hair keeps visible locks and the face keeps stubble. The prototype still loses some hair locks and leaves the jacket and trousers slightly blotchy at 256 px: both must be improved and judged by the user on images.
 
-### Face and palettes
-The artist also returns a mask of the face strokes. Dither skips those pixels. Adaptive palettes reserve the eye dark and the eye white. With a fixed palette (Game Boy and so on), the eye dark must map to a darker entry than the skin around it.
+### Face and color reducer
+The reducer's algorithm does not change. The artist returns a mask of the face strokes, and the eye dark and eye white get reserved palette entries when the face is drawn, so a low color count cannot erase the eyes.
 
 ### Outline
-Two controls, both applied without rendering again:
-- **Outline:** None / Outer / All shapes. Outer = ring around the figure plus inner lines at strong depth steps. All shapes = also a line wherever a body part overlaps another and, from 96 px up, between color zones of clearly different lightness. Lines lie on the farther or darker side. Nothing is drawn across the face.
-- **Line color:** Tinted (dark tone of the zone it touches) / Black.
-- Defaults: All shapes, Tinted from 64 px up; Outer, Tinted below. A choice made by the user is kept when the size changes.
+All settings apply without rendering again:
+
+| Setting | Values | Default |
+|---|---|---|
+| Outer line | on / off | on |
+| Outer thickness | 1 to 4 px | 1 |
+| Inner lines | None / Overlaps / All shapes | All shapes from 64 px, Overlaps below |
+| Inner line strength | 0 to 100% | 100% |
+| Color | Tinted / Black / Custom (color picker) | Tinted |
+| Darkness (Tinted only) | 0 to 100% | 60% |
+| Lighter on the lit side | on / off | off |
+
+- Overlaps = a line where there is a strong depth step. All shapes = also where a body part overlaps another and, from 96 px up, between color zones of clearly different lightness. Lines lie on the farther or darker side. Nothing is drawn across the face.
+- Custom color applies to the outer line; inner lines stay tinted, otherwise a white or yellow outline would cover the drawing.
+- Inner line strength mixes the line color with the tone below in fixed steps, so it adds few colors.
+- Thickness grows outward. The camera fit leaves room for it, so the line is never cut by the frame.
+- A choice made by the user is kept when the size changes.
 
 ## User interface (2D Export tab)
 
-- **Drawing:** Pixel artist (default) / Direct render. Direct render is today's behaviour; there the outline choices are None and All shapes, always black, same pixels as the current checkbox.
-- **Outline** and **Line color** replace the Outline checkbox.
-- **Exaggerate proportions:** checkbox, on by default, disabled without a humanoid skeleton.
+- **Drawing:** Pixel artist (default) / Direct render. Direct render is today's behaviour; there only outer line and inner lines on/off are available, always black, same pixels as the current checkbox.
+- An **Outline** section with the settings above replaces the Outline checkbox.
+- **Exaggerate proportions:** checkbox, on by default, disabled without a humanoid skeleton (bat and scorpion keep their real proportions).
 - **Face points...** button with a short state: found, set by hand, not found.
-- Styles, palette, dither, grid, zoom and the animated player work as now on top of either drawing mode.
+- **Color reducer** ("Limit palette", color count, swatch strip): stays as it is, with the same algorithm, on top of either drawing mode.
+- **Removed:** the Style dropdown and its presets (Game Boy, C64, Atari, Amiga, Arcade, Toon, Flat, Dithered), fixed palettes and the dither slider, with their code (`pixel_styles.gd`, the fixed palette and dither parts of `PaletteBuilder`) and their tests.
+- Grid, zoom and the animated player work as now.
 
 ## Structure
 
@@ -113,14 +130,15 @@ No skeleton, no texture, no face or an unreadable texture degrade to simpler rul
 ## Testing
 
 - Headless tests on synthetic buffers: zone vote, cleanup, silhouette, ramps, each outline mode, and the eye rule (two separate eyes in every frame while a synthetic head drifts by fractions of a pixel).
+- The color reducer tests stay and must pass unchanged, except for the removed fixed palette and dither cases.
 - Headless tests on `rig.glb`, `static.glb` and `overlap.glb`: parts, zones, no face, no skeleton.
-- A display tool writes before/after sheets for 36, 64, 96 and 256 px at native size (never enlarged) and counts the eyes per frame. The user judges these images before the work is called done.
+- A display tool writes before/after sheets for 36, 64, 96 and 256 px at native size (never enlarged) and counts the eyes per frame. It runs on `player.glb`, `bat.glb` and `scorpion.glb`, the creatures as a turntable of 8 views. The user judges these images before the work is called done.
 - Speed is a target, not a hard limit: 8 frames at 128 px within 3 s and 24 frames at 256 px within 15 s on the user's desktop, without the one-time model analysis and the camera fit. Measured at the end of step 1, before building on it. The UI stays responsive meanwhile. Web, 512 px and 128 frames must work, with no time target.
 
 ## Delivery order
 
-1. Buffers, parts, zones, silhouette, tones and Drawing switch. 2. Outline controls. 3. Proportions. 4. Face points: dialog, strokes, then automatic detection. 5. Fingers, beard and the 256 px quality pass with the user.
+0. Remove styles, fixed palettes and dither. 1. Buffers, parts, zones, silhouette, tones and Drawing switch. 2. Outline controls. 3. Proportions. 4. Face points: dialog, strokes, then automatic detection. 5. Fingers, beard and the 256 px quality pass with the user.
 
 ## Left to the builder
 
-Shader packing, chunk sizes, ramp constants, tone thresholds, detection method details, bone name table. `samples/player.glb` (51 MB, untracked) is a local reference and is not committed.
+Shader packing, chunk sizes, ramp constants, tone thresholds, detection method details, bone name table. `samples/player.glb`, `bat.glb` and `scorpion.glb` (about 118 MB together, untracked) are local references and are not committed; tools skip a missing file with a message.
