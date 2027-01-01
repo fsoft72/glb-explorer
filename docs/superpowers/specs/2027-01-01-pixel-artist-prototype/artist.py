@@ -1,6 +1,6 @@
 """Throwaway spike: redraw sprites from G-buffers, rule by rule."""
 import numpy as np, json, sys, os
-OUT=os.environ.get("OUT","outer"); BLACK=os.environ.get("INK")=="black"; GEN="GEN" in os.environ; THICK=int(os.environ.get("THICK","1")); LIT="LIT" in os.environ; CUSTOM=os.environ.get("CUSTOM"); DET=float(os.environ.get("DET","1")); PREC=float(os.environ.get("PREC","1")); FR=[int(q) for q in os.environ.get("FRAMES","0,1,2,3,4,5,6,7").split(",")]
+OUT=os.environ.get("OUT","outer"); BLACK=os.environ.get("INK")=="black"; GEN="GEN" in os.environ; THICK=int(os.environ.get("THICK","1")); LIT="LIT" in os.environ; CUSTOM=os.environ.get("CUSTOM"); DET=float(os.environ.get("DET","1")); PREC=float(os.environ.get("PREC","1")); LINES=float(os.environ.get("LINES","1")); FR=[int(q) for q in os.environ.get("FRAMES","0,1,2,3,4,5,6,7").split(",")]
 from PIL import Image
 from scipy import ndimage as nd
 K={36:8,64:8,96:8,256:4}
@@ -65,8 +65,10 @@ def ramp(base,t,skin):
         s=1+(.12 if p<0 else -.12)*abs(p)
         h=np.array([a,b])*s+(np.array([-.004 if skin else .004,-.016])*-p if p<0 else np.array([0,.012])*p)
         out.append([min(l,.97),*h])
+    Lb=max(Lb,.0)
     line=[max(Lb*(.46 if skin else .42),.15),a*.75+(.006 if skin else .004),b*.55-.006]
     return np.array([line]+out)
+UNIT=1.9/.9
 def draw(d,n,i,zc,bases,marks):
     if GEN and marks: EYES[n]=eye_layout([marks])   # turntable: every view is its own stretch
     k=K[n]; C=dict(CFG[n]); H=n*k
@@ -157,7 +159,7 @@ def draw(d,n,i,zc,bases,marks):
         df=box(np.where(m,fine-wide,0),n,k)
         inner=nd.binary_erosion(mask)
         flat=np.abs(nd.gaussian_filter(df,1.2))
-        noise=np.sqrt(nd.uniform_filter(df**2,9))           # busy cloth raises its own threshold
+        noise=np.sqrt(np.maximum(nd.uniform_filter(df**2,9),0))           # busy cloth raises its own threshold
         th_=np.maximum(.085-.035*DET,noise*(1.9-.5*DET))
         for sign in(-1,1):
             mk_=inner&(sign*df>th_)&~((P==1)&bool(marks))
@@ -195,11 +197,56 @@ def draw(d,n,i,zc,bases,marks):
             fl|=mask&nm&(nP!=P)&(P>=12)&(nP>=12)&((P<17)==(nP<17))&(not GEN)
         line&=~fl
     if OUT=='none': line[:]=False
+    # level changes of the surface: small depth steps and concave folds
+    soft_=np.zeros((n,n),bool); lev_=None; px=UNIT/n
+    if OUT=='full' and LINES>0 and n>=64:
+        px=UNIT/n; free=mask&~((P==1)&bool(marks))&~((P>=12)&(not GEN))&(P!=(3 if not GEN else -1))&(P!=(4 if not GEN else -1))
+        def hyst(v,hi,lo,minlen):
+            lc,c=nd.label(v>lo,np.ones((3,3)))
+            if not c: return np.zeros_like(mask)
+            pk=np.array(nd.maximum(v,lc,range(1,c+1))); sz=nd.sum_labels(v>lo,lc,range(1,c+1))
+            return np.isin(lc,np.nonzero((pk>hi)&(sz>=minlen))[0]+1)
+        # depth step beyond the slope of the surface, on the far side
+        st=np.zeros((n,n))
+        for dy,dx in((0,1),(0,-1),(1,0),(-1,0)):
+            nb=np.roll(zd,(dy,dx),(0,1)); op=np.roll(zd,(-dy,-dx),(0,1)); nm=np.roll(mask,(dy,dx),(0,1)); om=np.roll(mask,(-dy,-dx),(0,1))
+            slope=np.where(om,np.abs(op-zd),0); st=np.maximum(st,np.where(mask&nm,zd-nb-1.2*slope,0))
+        step=hyst(np.where(free,st,0),1.5*px/LINES,.75*px/LINES,4)
+        # concave fold: the normals turn towards each other
+        g=m.astype(np.float32); gw=np.maximum(nd.gaussian_filter(g,k*.6),1e-3)
+        nx_,ny_=(nd.gaussian_filter(np.where(m,nrm[...,c],0),k*.6)/gw for c in(0,1))
+        conc=-(np.gradient(nx_,axis=1)-np.gradient(ny_,axis=0))*k; conc[~nd.binary_erosion(m,iterations=k)]=0
+        cv=box(conc,n,k); H_=(cv>=np.roll(cv,1,1))&(cv>np.roll(cv,-1,1)); V_=(cv>=np.roll(cv,1,0))&(cv>np.roll(cv,-1,0))
+        fold=hyst(np.where(free&(H_|V_),cv,0),.26/LINES,.13/LINES,4 if n>96 else 3) if n>=96 else np.zeros((n,n),bool)
+        # border between clearly different colors, also when equally bright; never eats thin stripes
+        colr=np.zeros((n,n),bool); wf=np.array([1,1.3,1.3])
+        solid=np.zeros((n,n),bool)
+        from scipy.cluster.hierarchy import linkage,fcluster
+        fam=fcluster(linkage(bases*np.array([.3,1.3,1.3]),'complete'),.12,'distance'); F=fam[Z]   # color families: shades of one hue together
+        hue=lambda a_,b_:np.linalg.norm((a_-b_)[...,1:]*1.3,axis=-1)
+        for q in np.unique(F[mask]): zq=(F==q)&mask; solid|=nd.binary_opening(zq,np.ones((3,3)))
+        for dy,dx in((0,1),(0,-1),(1,0),(-1,0)):
+            nm=np.roll(mask,(dy,dx),(0,1)); nZ=np.roll(Z,(dy,dx),(0,1))
+            differ=(hue(bases[Z],bases[nZ])>.085/LINES)|(np.abs(bases[Z,0]-bases[nZ,0])>.32/LINES)
+            colr|=free&nm&solid&(F!=fam[nZ])&differ&(bases[Z,0]<=bases[nZ,0])
+        if n<96: colr[:]=False
+        lc,c=nd.label(colr,np.ones((3,3)))
+        if c: colr&=np.isin(lc,np.nonzero(nd.sum_labels(colr,lc,range(1,c+1))>=5)[0]+1)
+        strong_=(step&(st>1.5*px/LINES))|(fold&(cv>.36/LINES))|colr
+        soft_=(step|fold)&~strong_&~line; lev_=step; line|=strong_&free
     lc,c=nd.label(line,np.ones((3,3)))
     if c: 
         sz=nd.sum_labels(line,lc,range(1,c+1)); line&=np.isin(lc,np.nonzero(sz>=(2 if n<=36 else 3))[0]+1)
     ink=np.array([.13,0,0])
     out[line]=ink if BLACK else (R[Z,0][line] if n>36 or OUT=='full' else (R[Z,0]*.6+R[Z,1]*.4)[line])
+    # weak level change: darker tone, always visible against its surroundings
+    sc=R[Z,np.maximum(T-1,0)].copy(); base_=R[Z,T+1]; sc[...,0]=np.minimum(sc[...,0],base_[...,0]-.085); sc[...,0]=np.maximum(sc[...,0],.10); out[soft_]=sc[soft_]
+    # thin light on the near side of the step, so both levels read apart
+    if lev_ is not None:
+        rim=np.zeros((n,n),bool)
+        for dy,dx in((0,1),(0,-1),(1,0),(-1,0)):
+            l2=np.roll(lev_,(-dy,-dx),(0,1)); z2=np.roll(zd,(-dy,-dx),(0,1)); rim|=l2&(z2-zd>.8*px)
+        rim&=mask&~line&~soft_&~((P==1)&bool(marks))&(T<t-1); out[rim]=R[Z,np.minimum(T+2,t)][rim]
     out[fl]=(R[Z,0]*.6+R[Z,1]*.4)[fl]
     # 6. face: strokes placed on the head landmarks
     def vis(q): 

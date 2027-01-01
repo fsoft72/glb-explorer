@@ -106,6 +106,15 @@ Scales and relief are interpolated between rows. Tones, minimum area and eye dra
 ### Face and color reducer
 The reducer's algorithm does not change. The artist returns a mask of the face strokes, and the eye dark and eye white get reserved palette entries when the face is drawn, so a low color count cannot erase the eyes.
 
+### Level changes
+Requested by the user: wherever the surface changes level, a line of demarcation should be considered. Three sources, all measured relative to the model size and the pixel size:
+
+- **Steps** (from 64 px): a small depth jump beyond what the slope of the surface explains, such as a trouser hem over a boot, a pocket, a strap.
+- **Folds** (from 96 px): concave creases, where the normals turn towards each other, such as sleeve folds and joints. Thinned to 1 px.
+- **Color borders** (from 96 px): different hues, or a large lightness difference, also when equally bright (an orange box on white armor). Shades of one hue count as one family, and thin stripes are never covered by a line.
+
+Each source has a high and a low threshold: a weak stretch is kept only when connected to a strong one, and very short pieces are dropped. Strong changes get a full line, weak ones a darker tone that is always visible against its surroundings. The near side of a step gets a thin lighter edge where its tone allows it. The face is excluded (see Face).
+
 ### Outline
 All settings apply without rendering again:
 
@@ -114,13 +123,15 @@ All settings apply without rendering again:
 | Outer line | on / off | on |
 | Outer thickness | 1 to 4 px | 1 |
 | Inner lines | None / Overlaps / All shapes | All shapes from 64 px, Overlaps below |
+| Inner line sensitivity | 0 to 100 (70 = prototype value 1.0) | 70 |
 | Inner line strength | 0 to 100% | 100% |
 | Color | Tinted / Black / Custom (color picker) | Tinted |
 | Darkness (Tinted only) | 0 to 100% | 60% |
 | Lighter on the lit side | on / off | off |
 
-- Overlaps = a line where there is a strong depth step. All shapes = also where a body part overlaps another and, from 96 px up, between color zones of clearly different lightness. Lines lie on the farther or darker side. Nothing is drawn across the face.
+- Overlaps = a line where there is a strong depth step. All shapes = also every level change (below). Lines lie on the farther or darker side. Nothing is drawn across the face.
 - Custom color applies to the outer line; inner lines stay tinted, otherwise a white or yellow outline would cover the drawing.
+- Inner line sensitivity moves the thresholds of the level changes: low keeps only the main ones, high shows every fold.
 - Inner line strength mixes the line color with the tone below in fixed steps, so it adds few colors.
 - Thickness grows outward. The camera fit leaves room for it, so the line is never cut by the frame.
 - A choice made by the user is kept when the size changes.
@@ -149,7 +160,7 @@ Meshes of up to 2 million triangles must work: no per-vertex script loops withou
 
 ## Testing
 
-- Headless tests on synthetic buffers: zone vote, cleanup, silhouette, ramps, each outline mode, and the eye rule (two separate eyes in every frame while a synthetic head drifts by fractions of a pixel).
+- Headless tests on synthetic buffers: zone vote, cleanup, silhouette, ramps, each outline mode, level changes (a step, a slope that must give no line, a fold, an equally bright color border, a thin stripe that must survive), and the eye rule (two separate eyes in every frame while a synthetic head drifts by fractions of a pixel).
 - The color reducer tests stay and must pass unchanged, except for the removed fixed palette and dither cases.
 - Headless tests on `rig.glb`, `static.glb` and `overlap.glb`: parts, zones, no face, no skeleton.
 - A display tool writes before/after sheets for 36, 64, 96 and 256 px at native size (never enlarged) and checks both eyes in every frame where they are visible, and writes face close-ups next to the original for inspection. It runs on `player.glb`, `bat.glb` and `scorpion.glb`, the creatures as a turntable of 8 views. Any other GLB can be passed by path, as was done for the seven static models. The user judges these images before the work is called done.
