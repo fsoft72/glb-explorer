@@ -108,15 +108,24 @@ func _init() -> void:
 	src_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	var m_alb := _mat("uniform sampler2D tex: source_color, filter_linear_mipmap_anisotropic; void fragment(){ ALBEDO = texture(tex, UV).rgb; }", src_mat.albedo_texture)
 	var m_nrm := _mat("void fragment(){ vec3 n = normalize(NORMAL); ALBEDO = n*0.375+0.625; }")
-	var m_dep := _mat("uniform bool has_parts = true; varying flat float part; void vertex(){ part = COLOR.r; } void fragment(){ float pt = has_parts ? part : 2.0/255.0; float d = clamp(-VERTEX.z/10.0,0.0,0.9999)*191.0; ALBEDO = vec3((64.0+floor(d))/255.0, (64.0+fract(d)*191.0)/255.0, (64.0+pt*255.0*8.0)/255.0); }")
+	var m_dep := _mat("uniform bool has_parts = true; uniform vec3 face_at = vec3(1e6); uniform float face_r = 0.0; varying vec3 wp; varying flat float part; void vertex(){ part = COLOR.r; wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; } void fragment(){ float pt = has_parts ? part : 2.0/255.0; if (distance(wp, face_at) < face_r) pt = 1.0/255.0; float d = clamp(-VERTEX.z/10.0,0.0,0.9999)*191.0; ALBEDO = vec3((64.0+floor(d))/255.0, (64.0+fract(d)*191.0)/255.0, (64.0+pt*255.0*8.0)/255.0); }")
 	m_dep.set_shader_parameter("has_parts", skel != null)
 	var len := TAU
 	var nf := int(a[2])
 	cam.projection = Camera3D.PROJECTION_ORTHOGONAL
 	cam.near = 0.05
 	cam.far = 20.0
+	if a[3] == "face":   # unlit front view of the head, used to pick the face points
+		cam.size = float(a[4])
+		cam.global_position = Vector3(float(a[5]), float(a[6]), 3.0)
+		cam.rotation = Vector3.ZERO
+		vp.size = Vector2i(800, 800)
+		(await _shot(m_alb)).save_png(out + "/face.png")
+		(await _shot(m_dep)).save_png(out + "/face_d.png")
+		quit()
+		return
 	var marks := {}
-	if FileAccess.file_exists(out + "/none.json"): marks = JSON.parse_string(FileAccess.get_file_as_string(out + "/none.json"))
+	if FileAccess.file_exists(out + "/marks.json"): marks = JSON.parse_string(FileAccess.get_file_as_string(out + "/marks.json"))
 	for n in SIZES:
 		var ex: Array = EXAG[n]
 		var dir := Vector3(sin(0.6), 0.25, cos(0.6)).normalized()
@@ -141,6 +150,18 @@ func _init() -> void:
 			_pose(i * len / nf, ex)
 			var pre := "%s/%d_%02d_" % [out, n, i]
 			vp.size = Vector2i(n * k, n * k)
+			if not marks.is_empty():   # no skeleton: the head is a sphere around the face points
+				var ea := Vector3(marks.eyeA[0], marks.eyeA[1], marks.eyeA[2])
+				var eb := Vector3(marks.eyeB[0], marks.eyeB[1], marks.eyeB[2])
+				var ed := ea.distance_to(eb)
+				m_dep.set_shader_parameter("face_at", scene.global_transform * ((ea + eb) * 0.5 - Vector3(0, 0.1, 1.15) * ed))
+				m_dep.set_shader_parameter("face_r", ed * 2.25)
+				var e := {}
+				for key in marks:
+					var p: Vector3 = scene.global_transform * Vector3(marks[key][0], marks[key][1], marks[key][2])
+					var s := cam.unproject_position(p)
+					e[key] = [s.x / k, s.y / k, -(cam.global_transform.affine_inverse() * p).z]
+				info.append(e)
 			(await _shot(m_alb)).save_png(pre + "a.png")
 			(await _shot(m_nrm)).save_png(pre + "n.png")
 			(await _shot(m_dep)).save_png(pre + "d.png")

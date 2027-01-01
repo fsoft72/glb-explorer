@@ -1,6 +1,6 @@
 """Throwaway spike: redraw sprites from G-buffers, rule by rule."""
 import numpy as np, json, sys, os
-OUT=os.environ.get("OUT","outer"); BLACK=os.environ.get("INK")=="black"; GEN="GEN" in os.environ; THICK=int(os.environ.get("THICK","1")); LIT="LIT" in os.environ; CUSTOM=os.environ.get("CUSTOM")
+OUT=os.environ.get("OUT","outer"); BLACK=os.environ.get("INK")=="black"; GEN="GEN" in os.environ; THICK=int(os.environ.get("THICK","1")); LIT="LIT" in os.environ; CUSTOM=os.environ.get("CUSTOM"); DET=float(os.environ.get("DET","1")); PREC=float(os.environ.get("PREC","1")); FR=[int(q) for q in os.environ.get("FRAMES","0,1,2,3,4,5,6,7").split(",")]
 from PIL import Image
 from scipy import ndimage as nd
 K={36:8,64:8,96:8,256:4}
@@ -16,12 +16,13 @@ def lab(rgb): return np.cbrt(lin(rgb)@M1.T)@M2.T
 def unlab(o): return gam(((o@np.linalg.inv(M2).T)**3)@np.linalg.inv(M1).T)
 W=np.array([.75,2.2,2.2]) # color distance: hue matters more than lightness
 def load(d,n,i,c): return np.asarray(Image.open(f'{d}/{n}_{i:02d}_{c}.png').convert('RGBA')).astype(np.float32)
-def zones(d,count=8):
+def zones(d,count=None):
+    count=count or int(round(8+12*PREC))
     """Diverse color zones shared by every frame and size (weighted farthest point + k-means)."""
     px=[]
     for i in range(8):
         a=load(d,96,i,'a'); m=a[...,3]>128
-        b=np.stack([nd.median_filter(a[...,c],5) for c in range(3)],-1)
+        b=np.stack([nd.median_filter(a[...,c],5 if PREC<.3 else 3) for c in range(3)],-1)
         px.append(b[m][::7])
     X=lab(np.concatenate(px)/255)*W
     c=[np.median(X,0)]; rng=np.random.default_rng(1); 
@@ -35,7 +36,7 @@ def zones(d,count=8):
     return c
 def cells(x,n,k): return x.reshape(n,k,n,k,*x.shape[2:]).swapaxes(1,2).reshape(n,n,k*k,*x.shape[2:])
 def box(x,n,k): return cells(x,n,k).mean(2)
-def cleanup(ids,mask,minr,rounds=4):
+def cleanup(ids,mask,minr,rounds=4,col=None):
     """Merge connected areas smaller than minr into the most common neighbour."""
     ids=ids.copy()
     for _ in range(rounds):
@@ -44,10 +45,14 @@ def cleanup(ids,mask,minr,rounds=4):
             cc,c=nd.label((ids==v)&mask)
             if not c: continue
             sz=nd.sum_labels(np.ones_like(cc),cc,range(1,c+1))
+            sl=nd.find_objects(cc)
             for j in np.nonzero(sz<minr)[0]:
-                r=cc==j+1; ring=nd.binary_dilation(r)&~r&mask
+                y,x=sl[j]; w=(slice(max(y.start-1,0),y.stop+1),slice(max(x.start-1,0),x.stop+1))
+                r=cc[w]==j+1; ring=nd.binary_dilation(r)&~r&mask[w]
                 if ring.any():
-                    u,q=np.unique(ids[ring],return_counts=True); ids[r]=u[q.argmax()]; done=False
+                    u,q=np.unique(ids[w][ring],return_counts=True)
+                    if col is not None and DET>0 and sz[j]>=2 and np.linalg.norm(col[v]-col[u[q.argmax()]])>.20-.08*DET: continue
+                    ids[w][r]=u[q.argmax()]; done=False
         if done: break
     return ids
 def ramp(base,t,skin):
@@ -63,7 +68,9 @@ def ramp(base,t,skin):
     line=[max(Lb*(.46 if skin else .42),.15),a*.75+(.006 if skin else .004),b*.55-.006]
     return np.array([line]+out)
 def draw(d,n,i,zc,bases,marks):
-    k=K[n]; C=CFG[n]; H=n*k
+    if GEN and marks: EYES[n]=eye_layout([marks])   # turntable: every view is its own stretch
+    k=K[n]; C=dict(CFG[n]); H=n*k
+    C['sig']*=1-.45*PREC; C['rel']*=1+.5*DET; C['t']={2:2+(PREC>=1.3),3:3+(PREC>=.5),5:5+2*(PREC>=1)}[C['t']]
     a=load(d,n,i,'a'); N=load(d,n,i,'n'); D=load(d,n,i,'d')
     m=a[...,3]>128
     nrm=(N[...,:3]/255-.625)/.375; nrm/=np.maximum(np.linalg.norm(nrm,axis=2,keepdims=True),1e-6)
@@ -73,8 +80,12 @@ def draw(d,n,i,zc,bases,marks):
     o=lab(a[...,:3]/255)
     hz=((o[:,:,None]*W-zc)**2).sum(3).argmin(2); hz[~m]=-1
     head=part==1; skinids=np.nonzero(SKIN)[0]; hc=np.bincount(np.maximum(hz[head],0),minlength=len(zc)); hc[skinids]=0
-    hair=hc.argmax(); dark2=bases[:,0]<bases[hair,0]+.04
-    if n<256 and not GEN:
+    if marks:
+        up=head&(np.arange(H)[:,None]<min(marks['browA0'][1],marks['browB0'][1],marks['browA1'][1],marks['browB1'][1])*k-k*.5)
+        h2=np.bincount(np.maximum(hz[up],0),minlength=len(zc)); h2[skinids]=0; hc=h2 if h2.any() else hc
+    hair=hc.argmax()
+    dark2=np.linalg.norm(bases-bases[hair],axis=1)<np.min([np.linalg.norm(bases-bases[q],axis=1) for q in skinids],0) if len(skinids) else np.zeros(len(zc),bool)
+    if n<256 and (not GEN or marks):
         # dark pixels below the brows belong to the face, not to the hair
         sk=int(skinids[np.bincount(hz[head],minlength=len(zc))[skinids].argmax()])
         hz[head&~np.isin(hz,skinids)&~dark2[np.maximum(hz,0)]]=sk; hz[head&dark2[np.maximum(hz,0)]]=hair
@@ -86,11 +97,11 @@ def draw(d,n,i,zc,bases,marks):
         low=np.arange(H)[:,None]>((ey+my)/2+.5)*k
         face=head&low
         # stubble: face texture clearly darker than skin, below the nose
-        st=face&(o[...,0]<bases[sk,0]-.07)&(o[...,0]>bases[hair,0]+.03)
+        st=face&(o[...,0]<bases[sk,0]-(.07-.02*PREC))&(o[...,0]>bases[hair,0]+.03)
         hz[face&(o[...,0]>bases[hair,0]+.03)]=sk
         beard=box(nd.gaussian_filter(st.astype(np.float32),k*.6),n,k)>.42
     # 1. silhouette: smoothed coverage gives clean curves, thin limbs survive with a lower threshold
-    cov=box(nd.gaussian_filter(m.astype(np.float32),k*.42),n,k)
+    cov=box(nd.gaussian_filter(m.astype(np.float32),k*(.42-.16*PREC)),n,k)
     if n==256 and not GEN:   # keep the gaps between fingers open
         hn=box(nd.gaussian_filter(hands.astype(np.float32),k*1.5),n,k)>.15
         cov=np.where(hn,box(m.astype(np.float32),n,k),cov)
@@ -112,7 +123,7 @@ def draw(d,n,i,zc,bases,marks):
         C['sig'],old=(.32 if p==1 and n==256 else C['sig']),C['sig']
         Z[s]=vote(np.where(q,hz,-1),list(range(len(zc))))[s]; C['sig']=old
     for p in np.unique(P[mask]): 
-        s=(P==p)&mask; Z[s]=cleanup(Z,s,2 if p==1 and n==256 else C['minr'])[s]
+        s=(P==p)&mask; Z[s]=cleanup(Z,s,2 if p==1 and n==256 else C['minr'],col=bases)[s]
     # 3. light: geometry normals, smoothed per part, plus depth occlusion and a little cloth relief
     sh=nrm@L
     zz=np.where(m,z,np.nan); fill=np.where(m,z,0)
@@ -123,14 +134,14 @@ def draw(d,n,i,zc,bases,marks):
     rel=o[...,0]-np.where(m,np.take(bases[:,0],np.maximum(hz,0)),0)
     for p in np.unique(P[mask]):
         q=(part==p)&m; s=P==p
-        v=blur(sh,k*(.9 if n<256 else 1.3),q)-C['ao']*blur(occ,k*.8,q)+C['rel']*(1.7 if p==1 else 1)*blur(np.clip(rel,-.15,.15),k*.5,q)
+        v=blur(sh,k*(.9 if n<256 else 1.3)*(1-.55*PREC),q)-C['ao']*blur(occ,k*.8,q)+C['rel']*(1.7 if p==1 else 1)*blur(np.clip(rel,-.15,.15),k*(.5-.1*DET),q)
         S[s]=box(v,n,k)[s]
     t=C['t']
-    th={2:[.33],3:[.18,.72],5:[-.02,.26,.56,.84]}[t]
+    th={2:[.33],3:[.18,.72],4:[.05,.38,.76],5:[-.02,.26,.56,.84],7:[-.10,.10,.30,.50,.70,.90]}[t]
     T=np.digitize(S,th)
     for p in np.unique(P[mask]):
         for zid in np.unique(Z[(P==p)&mask]):
-            s=(P==p)&(Z==zid)&mask; T[s]=cleanup(T,s,max(2,C['minr']-1))[s]
+            s=(P==p)&(Z==zid)&mask; T[s]=cleanup(T,s,max(2,int(round((C['minr']-1)*(1-.65*DET)))))[s]
     # 4. color
     R=np.array([ramp(b,t,sk) for b,sk in zip(bases,SKIN)])
     out=R[Z,T+1]
@@ -138,6 +149,29 @@ def draw(d,n,i,zc,bases,marks):
         bm=cleanup(beard.astype(int),mask&(P==1),8).astype(bool)&mask&(P==1)
         mix=(bases[sk]*.42+bases[hair]*.58)*np.array([1,.8,.9]); BR=ramp(mix,t,True)
         out[bm]=BR[np.clip(T+1,1,t)][bm]
+    if DET>0 and n>=64:
+        pal=R.reshape(-1,3); cellc=np.stack([box(nd.gaussian_filter(np.where(m,o[...,c],0),k*.3),n,k)/np.maximum(cov,.3) for c in range(3)],-1)
+        shade=(R[Z,T+1][...,0]/np.maximum(bases[Z,0],.05))[...,None]*np.array([1,0,0])+np.array([0,1,1]); near_=pal[(((cellc*shade)[:,:,None]-pal)**2*np.array([1,2,2])).sum(3).argmin(2)]
+        oo=np.where(m[...,None],o,0); w=np.maximum(nd.gaussian_filter(m.astype(np.float32),k*.35),1e-3)
+        fine=nd.gaussian_filter(oo[...,0],k*.35)/w; w2=np.maximum(nd.gaussian_filter(m.astype(np.float32),k*2.2),1e-3); wide=nd.gaussian_filter(oo[...,0],k*2.2)/w2
+        df=box(np.where(m,fine-wide,0),n,k)
+        inner=nd.binary_erosion(mask)
+        flat=np.abs(nd.gaussian_filter(df,1.2))
+        noise=np.sqrt(nd.uniform_filter(df**2,9))           # busy cloth raises its own threshold
+        th_=np.maximum(.085-.035*DET,noise*(1.9-.5*DET))
+        for sign in(-1,1):
+            mk_=inner&(sign*df>th_)&~((P==1)&bool(marks))
+            # keep only the crest, so a stroke is 1 px wide
+            v_=sign*df; h=(v_>=np.roll(v_,1,1))&(v_>=np.roll(v_,-1,1)); vv=(v_>=np.roll(v_,1,0))&(v_>=np.roll(v_,-1,0)); mk_&=h|vv
+            lc,c=nd.label(mk_,np.ones((3,3)))
+            if not c: continue
+            sz=nd.sum_labels(mk_,lc,range(1,c+1)); pk=nd.maximum(v_,lc,range(1,c+1))
+            ok=np.nonzero((sz>=3)|(np.array(pk)>.16))[0]+1; mk_&=np.isin(lc,ok)
+            strong=mk_&(v_>.15)
+            if sign<0:
+                T2=np.maximum(T-2,0); dk_=R[Z,T2+1]; pick=np.where((near_[...,:1]<dk_[...,:1]+.03),near_,dk_); out[mk_]=pick[mk_]; out[strong&(near_[...,0]>.45)]=R[Z,0][strong&(near_[...,0]>.45)]
+            else:
+                T2=np.minimum(T+2,t-1); out[mk_]=R[Z,T2+1][mk_]; top=R[:,t]+np.array([.07,0,0]); top[:,0]=np.minimum(top[:,0],.98); out[strong]=top[Z][strong]
     # 5. inner lines on the far side of real depth steps
     zd=np.array([0.0]); cd=cells(np.where(m,z,np.nan),n,k)
     with np.errstate(all='ignore'):
@@ -152,7 +186,7 @@ def draw(d,n,i,zc,bases,marks):
         for dy,dx in((0,1),(0,-1),(1,0),(-1,0)):
             nb=np.roll(zd,(dy,dx),(0,1)); nm=np.roll(mask,(dy,dx),(0,1)); nP=np.roll(P,(dy,dx),(0,1)); nZ=np.roll(Z,(dy,dx),(0,1))
             line|=mask&nm&(nP!=P)&(zd-nb>.03)
-            if n>=96: line|=mask&nm&(nP==P)&(nZ!=Z)&(P!=1)&(np.abs(bases[Z,0]-bases[nZ,0])>.1)&(bases[Z,0]<bases[nZ,0])
+            if n>=96: line|=mask&nm&(nP==P)&(nZ!=Z)&(P!=1)&(np.abs(bases[Z,0]-bases[nZ,0])>.1+.12*DET)&(bases[Z,0]<bases[nZ,0])
     line&=mask&~((P>=12)&(np.minimum(P,99)>=12)&False)
     fl=np.zeros((n,n),bool)
     if n==256:   # one soft line between neighbouring fingers
@@ -214,18 +248,27 @@ def draw(d,n,i,zc,bases,marks):
             if not vis(c0): continue
             X0,Y0=int(c0[0]),int(c0[1])
             # fixed drawing per eye: both always show white on each side of the iris
-            tpl='WIPWW' if e==near else 'WPIW'; off=2 if e==near else 1
+            ew=np.mean([np.linalg.norm(np.subtract(marks[f'eye{q}0'][:2],marks[f'eye{q}1'][:2])) for q in 'AB']); small=ew<3.2
+            tpl=('WPW' if small else 'WIPWW') if e==near else ('WPW' if small else 'WPIW'); off=(1 if small else 2) if e==near else 1
             cols=[(X0+side*(q-off),ch) for q,ch in enumerate(tpl)]
             for X,_ in cols+[(cols[-1][0]+side,'')]:
                 for Y in range(Y0-2,Y0+4): put(X,Y,R[sk,min(3,t)])
             for X,ch in cols:
-                put(X,Y0-2,dark)
-                for Y in(Y0-1,Y0,Y0+1): put(X,Y,{'W':white if Y<Y0+1 or ch!='W' else white*[.9,1,1],'I':I,'P':dark}[ch])
-                if ch=='W' and X in(cols[0][0],cols[-1][0]): put(X,Y0+1,R[sk,2])
+                put(X,Y0-(1 if small else 2),dark)
+                for Y in((Y0,Y0+1) if small else (Y0-1,Y0,Y0+1)): put(X,Y,{'W':white if Y<Y0+1 or ch!='W' else white*[.9,1,1],'I':I,'P':dark}[ch])
+                if ch=='W' and not small and X in(cols[0][0],cols[-1][0]): put(X,Y0+1,R[sk,2])
             b0,b1=marks[f'brow{e}0'],marks[f'brow{e}1']; w=int(abs(b1[0]-b0[0]))+1
             for q in range(w*2+1):
                 f=q/(w*2); X=int(b0[0]+(b1[0]-b0[0])*f); Y=int(b0[1]+(b1[1]-b0[1])*f)
-                put(X,min(Y,Y0-4)-1,R[hair,0]); put(X,min(Y,Y0-4),R[hair,0])
+                Y=min(Y,Y0-(3 if small else 4)); put(X,Y,R[hair,0]); None if small else put(X,Y-1,R[hair,0])
+        a0,a1=marks['mouth0'],marks['mouth1']
+        if a0[0]<a1[0]:
+            w=int(a1[0]-a0[0])
+            for q in range(w+1):
+                X=int(a0[0])+q; Y=int(round(a0[1]+(a1[1]-a0[1])*q/max(w,1)))
+                if 0<=X<n and P[Y,X]==1:
+                    put(X,Y,R[sk,0]*.75+R[sk,1]*.25)
+                    if 0<q<w: put(X,Y+1,R[sk,2]+np.array([-.03,.045,.01]))
         vs=[e for e in 'AB' if vis(marks['eye'+e])]; ok=0
         for e in vs:
             y=int(marks['eye'+e][1]); x=int(marks['eye'+e][0]); row=out[y,x-3:x+5,0]; w=row>.85; dk=row<.5
@@ -253,10 +296,18 @@ def main(d,tag):
     global SKIN
     zc=zones(d if GEN else 'buf'); bases=zc/W
     SKIN=(bases[:,0]>.6)&(np.hypot(bases[:,1],bases[:,2])>.075)&(bases[:,1]>.035)
-    if GEN: SKIN[:]=False
+    if GEN:
+        SKIN[:]=False; mk=json.load(open(f'{d}/256.json')); got=[]
+        for i,q in enumerate(mk):   # skin = the zone around the face points, whatever its color
+            a=load(d,256,i,'a'); D=load(d,256,i,'d')
+            for name in('nose',):
+                x,y,dz=q[name]; X,Y=int(x*4),int(y*4); z=(D[Y,X,0]-64+(D[Y,X,1]-64)/191)/191*10
+                if abs(z-dz)<.02: got.append(lab(a[Y-4:Y+5,X-4:X+5,:3].reshape(-1,3)/255).mean(0))
+        if got:
+            sk=np.mean(got,0); ds=np.linalg.norm((bases-sk)*np.array([.6,1.5,1.5]),axis=1); SKIN[(ds<.06)|(ds==ds.min())]=True
     print('zones',[('#%02x%02x%02x'%tuple((unlab(b)*255).astype(int)),bool(s)) for b,s in zip(bases,SKIN)])
     for n in ([int(sys.argv[3])] if len(sys.argv)>3 else K):
-        mk=json.load(open(f'{d}/{n}.json')) or [None]*8; EYES[n]=eye_layout(mk) if mk[0] else None; fr=[draw(d,n,i,zc,bases,mk[i]) for i in range(8)]
+        mk=json.load(open(f'{d}/{n}.json')) or [None]*8; EYES[n]=eye_layout(mk) if mk[0] else None; fr=[draw(d,n,i,zc,bases,mk[i]) if i in FR else Image.new('RGBA',(n,n)) for i in range(8)]
         print(tag,n,'frames with two separate eyes:',sum(c[2] for c in CHECK if c[0]==n),'/',len(fr))
         cols={tuple(p) for f in fr for p in np.asarray(f).reshape(-1,4) if p[3]}
         print(n,'colors',len(cols))

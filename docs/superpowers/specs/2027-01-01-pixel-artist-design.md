@@ -10,6 +10,8 @@ The generic rules were then tried on two creatures, `samples/bat.glb` and `sampl
 
 Seven more models supplied by the user (robots, a superhero statue, a bust, a traveller) were drawn too. None has a skeleton, all are a single textured mesh of 200 thousand to 1.9 million triangles. Zones, tones and outlines work with no body parts at all. Lessons, all included below: depth steps must be relative to the model size, 8 zones are too few for colorful models (Grendizer's purple legs turned gray), and a person without a skeleton loses the eyes unless face points also work there.
 
+The user then judged that the redraw lost too much detail, with a missing face on the traveller as the worst case. The rules were changed to tell noise from detail (see Detail and precision), and face points were made to work without a skeleton. All reference images were made again with these rules.
+
 The prototype code is kept as a reference in `2027-01-01-pixel-artist-prototype/` (Python + a Godot dump script, never shipped). `artist.py` is the baseline for every constant not listed here. Its final images are in `tests/out/pixel-artist-reference/` on the user's machine (ignored by git).
 
 ## Goals
@@ -25,6 +27,7 @@ Generative AI, hand editing of pixels in the app, several view directions in one
 
 ## Anti-goals
 
+- Losing detail a viewer would notice: a face without eyes, missing stripes, panel lines, buttons or pockets. When in doubt, keep it.
 - An eye, brow or limb that blinks on and off because of sub-pixel movement.
 - Rules that only work on `player.glb` (bone names, colors or face coordinates written in the code).
 - Losing the current result: the direct render stays available.
@@ -56,9 +59,9 @@ Known humanoid bone names (Mixamo and common variants, `:` is turned into `_` by
 Fingers (from 192 px up): the skin weights of fingers are often wrong (they are in `player.glb`), so they are not used. Each point of a hand joins the nearest finger bone segment in the rest pose. Fingers get their own shading and one soft line between neighbours, and the gaps between them stay open. Hands without finger bones stay a single shape.
 
 ### Zones
-- An untextured material is one zone. A textured material is split by color: sample texels over the mesh surface weighted by area (not from rendered frames, so every animation gets identical zones), then diverse selection plus k-means in Oklab, with lightness counting less than hue (weights 0.75, 2.2, 2.2). The number of zones adapts, from 4 to 14: a new zone is added only while it is clearly different from the others. A small but distinct color wins over one more shade of a large surface.
-- A pixel first votes for its part, then for one zone inside that part, with a Gaussian window of 0.5 pixel. Areas below the minimum size join the neighbour they touch most.
-- **Skin** is the main zone around the face points; **hair** is the main zone on the top and back of the head. No fixed skin color is assumed, so dark, green or metal faces work. Without face points no zone is treated as skin or hair.
+- An untextured material is one zone. A textured material is split by color: sample texels over the mesh surface weighted by area (not from rendered frames, so every animation gets identical zones), then diverse selection plus k-means in Oklab, with lightness counting less than hue (weights 0.75, 2.2, 2.2). The number of zones adapts, up to a limit set by Precision (8 to 25): a new zone is added only while it is clearly different from the others. A small but distinct color wins over one more shade of a large surface.
+- A pixel first votes for its part, then for one zone inside that part, with a Gaussian window of 0.5 pixel. Areas below the minimum size join the neighbour they touch most, unless their color clearly contrasts with it: a small button stays, a speck of cloth does not.
+- **Skin** is the main zone around the face points; **hair** is the main zone above the brows that is not skin. No fixed skin color is assumed, so dark, green or metal faces work. Without face points no zone is treated as skin or hair.
 - On a head with face points, below 192 px, small zones on the face become skin. Zones covering more than 15% of the head (helmet, hat, mask) are kept.
 - **Beard** (from 192 px up): the lower face where the texture is clearly darker than skin becomes one solid zone, colored between skin and hair.
 
@@ -71,20 +74,29 @@ Coverage is blurred by 0.42 pixel and cut at 0.5 (0.4 on hands and arms, so thin
 ### Tones
 Shade = normal dot light (from the top left of the view) - depth occlusion + cloth relief (texture lightness relative to its zone), smoothed inside each part, then cut into tones. Ramps shift hue: shadows cooler and a little more saturated, lights warmer; skin uses a softer ramp; very dark bases are lifted and their tones spread further apart, so leather, hair and a black bat keep a readable shape. Hue shift and added saturation shrink as the base gets more saturated, so orange does not turn pure red. From 192 px up, glossy materials (low roughness) get one small highlight tone. Emissive textures are added to the unlit color and are not darkened by shadows.
 
+### Detail and precision
+Two sliders, 0 to 100, both 70 by default (70 = value 1.0 in the prototype, 100 = about 1.4):
+
+- **Detail** - how many small things are kept: minimum area, contrast needed to keep a small area, cloth relief, and **marks**. Marks are thin dark or light lines of the texture (panel lines, seams, stripes, folds) redrawn as strokes 1 px wide. Each takes the nearest color of the palette in use to its real texture color. Busy cloth raises its own threshold, so weave does not become strokes. Marks are used from 64 px up and not on a face that has face points.
+- **Precision** - how closely shapes, colors and light follow the model: number of zones, number of tones (one or two more at high values), smoothing of light, of zones and of the silhouette.
+
+At 0 and 0 the drawing is flat and very simplified; at 100 and 100 it is close to the model but still clean. Both redraw from the kept buffers, without a new 3D render.
+
 ### Values by frame size
+These are the values at Detail 0 and Precision 0; the sliders move them towards more detail.
 
 | Frame | Tones | Min area (px) | Relief | Head / hand / foot scale | Eye |
 |---|---|---|---|---|---|
 | 36 | 2 | 3 | 0.0 | 1.75 / 1.30 / 1.35 | one dark pixel each |
 | 64 | 3 | 4 | 0.5 | 1.45 / 1.20 / 1.20 | 1x2 dark, brow on the near eye |
 | 96 | 3 | 5 | 0.9 | 1.22 / 1.08 / 1.08 | pupil and iris, white on the near eye, two brows, mouth |
-| 256 | 5 | 9 | 1.6 | 1.00 / 1.00 / 1.00 | fixed drawings: near eye 5 px wide, far eye 4, both with white on each side of the iris; lid, brows |
+| 256 | 5 | 9 | 1.6 | 1.00 / 1.00 / 1.00 | fixed drawings chosen by the measured eye size: near eye 5 px wide and far eye 4, or both 3 px for small eyes, always with white on each side of the iris; lid, brows, mouth |
 
 Scales and relief are interpolated between rows. Tones, minimum area and eye drawing use the closest row at or below the size. Below 36 the first row is used, above 256 the last.
 
 ### Face
 - **Points** (eye centers and corners, brow ends, mouth corners) are stored relative to the head bone, or to the model itself when there is no skeleton, so statues and static people get a face too. They are found automatically on an unlit front view of the head: a symmetric pair of high-contrast spots. Detection is best effort and returns a confidence; it is unproven (the prototype used points marked by hand), so setting them by hand is a normal path and is built first.
-- **Low confidence or wrong result:** a "Face points..." button opens that front view and the user clicks the two eyes, and optionally the mouth. The correction is remembered per model file (content hash) under `user://`. Without face points, no face strokes are drawn and everything else still works.
+- **Low confidence or wrong result:** a "Face points..." button opens that front view and the user clicks the two eyes, and optionally the mouth. The correction is remembered per model file (content hash) under `user://`. Without a skeleton the head is a sphere around the eyes, sized from the distance between them. Without face points, no face strokes are drawn and everything else still works.
 - **Face layout is stable**: which eye is near, the gap between the eyes (average, at least 2 px) and the strokes drawn are decided once per stretch of animation in which the head faces the same way (left, front, right, profile, away). Running or walking is one stretch. In a spin or a fall the layout changes only when the head has clearly passed a limit (10 degrees of margin) and stays for at least 2 frames, so it cannot blink.
 - If the far eye would touch the outline, the pair moves inward by up to 2 px. An eye is removed only when really hidden: covered by another part, or the head is turned away.
 - At 256 px hair keeps visible locks and the face keeps stubble. The prototype still loses some hair locks and leaves the jacket and trousers slightly blotchy at 256 px: both must be improved and judged by the user on images.
@@ -114,6 +126,7 @@ All settings apply without rendering again:
 ## User interface (2D Export tab)
 
 - **Drawing:** Pixel artist (default) / Direct render. Direct render is today's behaviour; there only outer line and inner lines on/off are available, always black, same pixels as the current checkbox.
+- **Detail** and **Precision** sliders, with a reset to the defaults.
 - An **Outline** section with the settings above replaces the Outline checkbox.
 - **Exaggerate proportions:** checkbox, on by default, disabled without a humanoid skeleton (bat and scorpion keep their real proportions).
 - **Face points...** button with a short state: found, set by hand, not found.
@@ -142,7 +155,7 @@ Meshes of up to 2 million triangles must work: no per-vertex script loops withou
 
 ## Delivery order
 
-0. Remove styles, fixed palettes and dither. 1. Buffers, parts, zones, silhouette, tones and Drawing switch. 2. Outline controls. 3. Proportions. 4. Face points: dialog, strokes, then automatic detection. 5. Fingers, beard and the 256 px quality pass with the user.
+0. Remove styles, fixed palettes and dither. 1. Buffers, parts, zones, silhouette, tones, marks, Detail and Precision sliders, and Drawing switch. 2. Outline controls. 3. Proportions. 4. Face points: dialog, strokes, then automatic detection. 5. Fingers, beard and the 256 px quality pass with the user.
 
 ## Left to the builder
 
