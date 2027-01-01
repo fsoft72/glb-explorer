@@ -30,6 +30,7 @@ var drawing_select := OptionButton.new()
 var detail_slider := HSlider.new()
 var precision_slider := HSlider.new()
 var reset_button := Button.new()
+var exaggerate_check := CheckBox.new()
 var outline_options := OutlineOptions.new(settings)
 var grid_check := CheckBox.new()
 var palette_check := CheckBox.new()
@@ -104,7 +105,7 @@ func _init() -> void:
 	frames_spin.value_changed.connect(func(_v: float): _invalidate())
 	size_spin.value_changed.connect(func(v: float):
 		outline_options.show_for(int(v), _is_direct())
-		_invalidate())
+		_fit_again_or_invalidate())
 	_add_drawing_options(options)
 	OptionRows.add_spin(options, "Palette colors", palette_spin, PaletteBuilder.MIN_COLORS + 1, PaletteBuilder.MAX_COLORS, 16)
 	palette_spin.value_changed.connect(func(_v: float): if palette_check.button_pressed: _apply_palette())
@@ -178,6 +179,13 @@ func _add_drawing_options(parent: Container) -> void:
 		detail_slider.value = ArtistSettings.DEFAULT_SLIDER * 100.0
 		precision_slider.value = ArtistSettings.DEFAULT_SLIDER * 100.0)
 	parent.add_child(reset_button)
+	exaggerate_check.text = "Exaggerate proportions"
+	exaggerate_check.button_pressed = settings.exaggerate
+	exaggerate_check.disabled = true
+	exaggerate_check.toggled.connect(func(on: bool):
+		settings.exaggerate = on
+		_fit_again_or_invalidate())
+	parent.add_child(exaggerate_check)
 	outline_options.changed.connect(_on_outline_changed)
 	outline_options.show_for(int(size_spin.value), false)
 	parent.add_child(outline_options)
@@ -190,7 +198,21 @@ func _on_drawing_selected(_index: int) -> void:
 	precision_slider.editable = not is_direct
 	reset_button.disabled = is_direct
 	outline_options.show_for(int(size_spin.value), is_direct)
+	_refresh_exaggerate()
 	_invalidate()
+
+
+## Proportions can only be changed on a person drawn by the artist.
+func _refresh_exaggerate() -> void:
+	var skeletons: Array = _model.get("skeletons", [])
+	exaggerate_check.disabled = _is_direct() or not skeletons.any(ModelAnalysis.is_humanoid)
+
+
+## The artist's figure changes its extent with the frame size and the proportions: fit again
+## unless the user has moved the camera since the last fit.
+func _fit_again_or_invalidate() -> void:
+	if not _is_direct() and camera.transform == _fitted_view: request_fit()
+	else: _invalidate()
 
 
 ## Precision changes zones and smoothing: reduce the kept buffers again, or render without them.
@@ -596,6 +618,7 @@ func _on_model_shown(result: Dictionary) -> void:
 	_model = result
 	_analysis = null
 	_data = []
+	_refresh_exaggerate()
 	_frames = []
 	_outlined_cache = []
 	sprite_player.clear()

@@ -194,3 +194,6 @@
 - 2D Export tab: Drawing (Pixel artist / Direct render), Detail and Precision sliders, and an Outline section (`scripts/outline_options.gd`) instead of the Outline checkbox. Options scroll when the window is short.
 - Detail and outline changes redraw without rendering; Precision reuses the kept buffers when they fit in memory. The direct render gives the same pixels as before.
 - The camera fit leaves room for the outer line.
+
+## Pixel artist - Task 6
+- "Exaggerate proportions": head, hands and feet of a person are drawn larger at small sizes (only on the hidden copy). Changing size or proportions fits the camera again unless it was moved by hand.

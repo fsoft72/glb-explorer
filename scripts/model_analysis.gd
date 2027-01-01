@@ -59,6 +59,14 @@ static func part_for_bone(bone_name: String) -> int:
 	return Part.NONE
 
 
+## True when the bone names describe a person: a head, both hands and both feet.
+static func is_humanoid(skeleton: Skeleton3D) -> bool:
+	var named := _named_parts(skeleton)
+	for part in [Part.HEAD, Part.LEFT_HAND, Part.RIGHT_HAND, Part.LEFT_FOOT, Part.RIGHT_FOOT]:
+		if not named.has(part): return false
+	return true
+
+
 ## Tones of a zone from dark to light; entry 0 is its line color. Shadows turn cooler and a bit
 ## more saturated, lights warmer. The more saturated the base, the smaller the shift, so orange
 ## stays orange. Dark bases are lifted and spread, so black shapes stay readable.
@@ -108,13 +116,16 @@ static func _has_word(text: String, words: Array[String]) -> bool:
 
 ## Add the part of every bone of a skeleton: by name for a person, by bone chain otherwise.
 func _add_skeleton(skeleton: Skeleton3D) -> void:
-	var named := PackedInt32Array()
-	for bone in skeleton.get_bone_count(): named.append(part_for_bone(skeleton.get_bone_name(bone)))
-	var person := true
-	for part in [Part.HEAD, Part.LEFT_HAND, Part.RIGHT_HAND, Part.LEFT_FOOT, Part.RIGHT_FOOT]:
-		person = person and named.has(part)
+	var person := is_humanoid(skeleton)
 	humanoid = humanoid or person
-	bone_parts.append(_fill_unknown(skeleton, named) if person else _chain_parts(skeleton))
+	bone_parts.append(_fill_unknown(skeleton, _named_parts(skeleton)) if person else _chain_parts(skeleton))
+
+
+## Part of every bone by name alone.
+static func _named_parts(skeleton: Skeleton3D) -> PackedInt32Array:
+	var out := PackedInt32Array()
+	for bone in skeleton.get_bone_count(): out.append(part_for_bone(skeleton.get_bone_name(bone)))
+	return out
 
 
 ## Bones in an order where every parent comes before its children.

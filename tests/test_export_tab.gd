@@ -94,6 +94,8 @@ func _check_artist(main: Control, tab: ExportTab) -> String:
 	tab.outline_options.inner_select.item_selected.emit(ArtistSettings.Inner.NONE)
 	tab.size_spin.value = 64
 	if tab.outline_options.inner_select.selected != ArtistSettings.Inner.NONE or tab.settings.inner_for(64) != ArtistSettings.Inner.NONE: return "a user choice survives a size change"
+	# rig.glb is not a person: nothing to exaggerate.
+	if not tab.exaggerate_check.disabled: return "proportions need a humanoid skeleton"
 	# The color reducer works on top of the artist.
 	tab.set_artist_frames(_artist_data(64, 2))
 	await tab.wait_drawing()

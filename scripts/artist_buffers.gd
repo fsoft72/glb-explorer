@@ -36,6 +36,7 @@ var _analysis: ModelAnalysis = null
 var _bounds := AABB()
 var _skeletons: Array = []
 var _skeleton_copies: Array[Skeleton3D] = []
+var _humanoid: Array[bool] = [] ## Per skeleton.
 var _sources: Array[MeshInstance3D] = []
 var _copies: Array[MeshInstance3D] = []
 var _materials: Array[ShaderMaterial] = []
@@ -76,6 +77,7 @@ func bind_model(root: Node3D, skeletons: Array, analysis: ModelAnalysis) -> void
 		_stage.remove_child(child)
 		child.queue_free()
 	_skeleton_copies.clear()
+	_humanoid.clear()
 	_sources.clear()
 	_copies.clear()
 	_materials.clear()
@@ -84,7 +86,9 @@ func bind_model(root: Node3D, skeletons: Array, analysis: ModelAnalysis) -> void
 	_skeletons = skeletons
 	_analysis = analysis
 	_bounds = ModelLoader.compute_bounds(root)
-	for skeleton: Skeleton3D in skeletons: _skeleton_copies.append(_copy_skeleton(skeleton))
+	for skeleton: Skeleton3D in skeletons:
+		_skeleton_copies.append(_copy_skeleton(skeleton))
+		_humanoid.append(ModelAnalysis.is_humanoid(skeleton))
 	var surface_part := ModelAnalysis.FIRST_CHAIN_PART
 	for node in ModelLoader.find_nodes(root, &"MeshInstance3D"):
 		var source := node as MeshInstance3D
@@ -148,8 +152,22 @@ func reduce_again(settings: ArtistSettings, is_cancelled: Callable) -> Array[Art
 	return out
 
 
-## Copy the current transforms, visibility, blend shapes and bone poses of the model.
-func sync_poses() -> void:
+## Scale of each exaggerated body part (part id to factor) at a frame size.
+static func part_scales(settings: ArtistSettings, size: int) -> Dictionary:
+	if not settings.exaggerate: return {}
+	var values := ArtistSettings.values_for(size)
+	return {
+		ModelAnalysis.Part.HEAD: values.head,
+		ModelAnalysis.Part.LEFT_HAND: values.hand,
+		ModelAnalysis.Part.RIGHT_HAND: values.hand,
+		ModelAnalysis.Part.LEFT_FOOT: values.foot,
+		ModelAnalysis.Part.RIGHT_FOOT: values.foot,
+	}
+
+
+## Copy the current transforms, visibility, blend shapes and bone poses of the model. `scales`
+## enlarges body parts of a person, see part_scales().
+func sync_poses(scales: Dictionary = {}) -> void:
 	for i in _skeletons.size():
 		var from := _skeletons[i] as Skeleton3D
 		var to := _skeleton_copies[i]
@@ -157,7 +175,7 @@ func sync_poses() -> void:
 		for bone in from.get_bone_count():
 			to.set_bone_pose_position(bone, from.get_bone_pose_position(bone))
 			to.set_bone_pose_rotation(bone, from.get_bone_pose_rotation(bone))
-			to.set_bone_pose_scale(bone, from.get_bone_pose_scale(bone))
+			to.set_bone_pose_scale(bone, from.get_bone_pose_scale(bone) * _bone_scale(i, bone, scales))
 	for i in _sources.size():
 		var from := _sources[i]
 		var to := _copies[i]
@@ -165,6 +183,16 @@ func sync_poses() -> void:
 		to.visible = from.is_visible_in_tree()
 		for shape in mini(from.get_blend_shape_count(), to.get_blend_shape_count()):
 			to.set_blend_shape_value(shape, from.get_blend_shape_value(shape))
+
+
+## Extra scale of a bone: only the first bone of a part, the ones below it follow.
+func _bone_scale(skeleton_index: int, bone: int, scales: Dictionary) -> float:
+	var skeleton := _skeletons[skeleton_index] as Skeleton3D
+	if scales.is_empty() or not _humanoid[skeleton_index]: return 1.0
+	var parts := _analysis.bone_parts[skeleton_index]
+	var parent := skeleton.get_bone_parent(bone)
+	if parent >= 0 and parts[parent] == parts[bone]: return 1.0
+	return scales.get(parts[bone], 1.0)
 
 
 ## Wait until the viewports have been drawn.
@@ -316,6 +344,7 @@ func _render_locked(source: Camera3D, view_size: Vector2, player: AnimationPlaye
 	_prepare_reduction(size, settings, span)
 	for viewport in _passes: viewport.size = Vector2i.ONE * size * _cell(size)
 	_set_inputs(_passes.map(func(viewport: SubViewport) -> Texture2D: return viewport.get_texture()))
+	var scales := part_scales(settings, size)
 	var keep := _buffer_bytes(size) * times.size() <= KEEP_LIMIT_BYTES
 	var use_anim := is_instance_valid(player) and anim != &"" and player.has_animation(anim)
 	var saved := FrameRenderer.save_player_state(player) if use_anim else {}
@@ -327,7 +356,7 @@ func _render_locked(source: Camera3D, view_size: Vector2, player: AnimationPlaye
 			out.clear()
 			break
 		if use_anim: player.seek(t, true)
-		sync_poses()
+		sync_poses(scales)
 		await get_tree().process_frame # lets the copied skeletons update
 		for viewport in _all_viewports(): viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
 		await _wait_for_draw()

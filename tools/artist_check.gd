@@ -111,7 +111,7 @@ func _make_sheets(args: PackedStringArray) -> void:
 	for text in sizes:
 		var size := int(text)
 		var settings := ArtistSettings.new()
-		await _fit(viewer, direct, player if use_anim else null, anim, times, size)
+		await _fit(viewer, buffers, player if use_anim else null, anim, times, size)
 		direct.set_frame_size(size)
 		var before: Array[Image] = []
 		var data: Array[ArtistFrame] = []
@@ -137,21 +137,20 @@ func _make_sheets(args: PackedStringArray) -> void:
 		_save_pair(before, after, size, "%s/%s_%d.png" % [OUT_DIR, args[1], size])
 
 
-## Point the camera so the figure fills 90% of the frame over all poses.
-func _fit(viewer: Viewer, direct: FrameRenderer, player: AnimationPlayer, anim: StringName, times: PackedFloat32Array, _size: int) -> void:
+## Point the camera so the drawn figure (with its real proportions at this size) fills the frame.
+func _fit(viewer: Viewer, buffers: ArtistBuffers, player: AnimationPlayer, anim: StringName, times: PackedFloat32Array, size: int) -> void:
 	var camera := viewer.camera
-	direct.set_frame_size(256)
-	for i in 4:
-		var frames := await direct.render_frames(camera, VIEW, player, anim, times, func() -> bool: return false)
-		if player == null:
-			for turn in [90, 180, 270]:
-				viewer.set_model_rotation(Vector3(0, turn, 0))
-				frames.append_array(await direct.render_frames(camera, VIEW, null, &"", times, func() -> bool: return false))
-			viewer.set_model_rotation(Vector3.ZERO)
-		var adjustment := FrameFit.adjustment(FrameFit.union_rect(frames), 256)
+	for i in FrameFit.PASS_LIMIT:
+		var boxes: Array[Rect2i] = []
+		for turn in ([0] if player != null else [0, 90, 180, 270]):
+			viewer.set_model_rotation(Vector3(0, turn, 0))
+			for frame in await buffers.render(camera, VIEW, player, anim, times, size, ArtistSettings.new(), func() -> bool: return false):
+				boxes.append(frame.used_rect())
+		viewer.set_model_rotation(Vector3.ZERO)
+		var adjustment := FrameFit.adjustment(FrameFit.merge_boxes(boxes), size, 0, 1)
 		if adjustment.done: return
 		var distance := camera.global_position.length()
-		var pixel := 2.0 * distance * tan(deg_to_rad(camera.fov) * 0.5) / 256.0
+		var pixel := 2.0 * distance * tan(deg_to_rad(camera.fov) * 0.5) / size
 		camera.global_position += (camera.basis.x * adjustment.shift.x - camera.basis.y * adjustment.shift.y) * pixel + camera.basis.z * distance * (adjustment.scale - 1.0)
 
 

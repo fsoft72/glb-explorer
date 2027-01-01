@@ -39,6 +39,36 @@ func _wait_done(frames: int) -> bool:
 	return _done
 
 
+## A person's skeleton with one mesh: small sizes enlarge head, hands and feet of the copy only.
+func _check_proportions(buffers: ArtistBuffers) -> String:
+	var skeleton := Skeleton3D.new()
+	for bone in [["Hips", -1], ["Spine", 0], ["Head", 1], ["HeadTop_End", 2], ["LeftHand", 1], ["RightHand", 1], ["LeftFoot", 0], ["RightFoot", 0], ["LeftToeBase", 6]]:
+		var index := skeleton.add_bone(bone[0])
+		if bone[1] >= 0: skeleton.set_bone_parent(index, bone[1])
+	var model := Node3D.new()
+	var mi := MeshInstance3D.new()
+	mi.mesh = BoxMesh.new()
+	model.add_child(skeleton)
+	model.add_child(mi)
+	root.add_child(model)
+	if not ModelAnalysis.is_humanoid(skeleton): return "the test skeleton is a person"
+	buffers.bind_model(model, [skeleton], ModelAnalysis.analyse(model, [skeleton]))
+	var copy := buffers.get_skeleton_copies()[0]
+	var settings := ArtistSettings.new()
+	buffers.sync_poses(ArtistBuffers.part_scales(settings, 36))
+	if not copy.get_bone_pose_scale(2).is_equal_approx(Vector3.ONE * 1.75): return "the head is 1.75 times larger at 36 px"
+	if not copy.get_bone_pose_scale(4).is_equal_approx(Vector3.ONE * 1.3) or not copy.get_bone_pose_scale(6).is_equal_approx(Vector3.ONE * 1.35): return "hands 1.3 and feet 1.35 at 36 px"
+	if not copy.get_bone_pose_scale(3).is_equal_approx(Vector3.ONE) or not copy.get_bone_pose_scale(8).is_equal_approx(Vector3.ONE): return "bones below the head and the foot are scaled only once"
+	if not skeleton.get_bone_pose_scale(2).is_equal_approx(Vector3.ONE): return "the viewer's skeleton is not scaled"
+	buffers.sync_poses(ArtistBuffers.part_scales(settings, 256))
+	if not copy.get_bone_pose_scale(2).is_equal_approx(Vector3.ONE): return "no exaggeration at 256 px"
+	settings.exaggerate = false
+	buffers.sync_poses(ArtistBuffers.part_scales(settings, 36))
+	if not copy.get_bone_pose_scale(2).is_equal_approx(Vector3.ONE): return "no exaggeration when switched off"
+	model.free()
+	return ""
+
+
 ## Run all checks; returns an error message, or "" when everything passes.
 func _run() -> String:
 	await process_frame
@@ -109,7 +139,7 @@ func _run() -> String:
 	buffers.bind_model(plain.root, [], ModelAnalysis.analyse(plain.root, []))
 	_render(buffers, cam, null, never)
 	if not await _wait_done(120) or _frames.size() != 3: return "the next model should render after a freed one"
-	return ""
+	return _check_proportions(buffers)
 
 
 func _init() -> void:
