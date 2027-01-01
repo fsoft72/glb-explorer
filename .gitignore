@@ -2,3 +2,6 @@
 tests/out/
 .superpowers/
 build/
+samples/player.glb
+samples/bat.glb
+samples/scorpion.glb
